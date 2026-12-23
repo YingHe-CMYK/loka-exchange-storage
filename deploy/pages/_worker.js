@@ -70,14 +70,14 @@ export function makeExchangeWorker(privateDetails) {
     if(path==='/api/match-push')return matchPush(request,env);
     if(path==='/api/storage/health'){
       if(request.method!=='GET')return new Response(null,{status:405,headers:{Allow:'GET'}});
-      if(!env.STORAGE)return Response.json({ok:false,error:'Storage service unbound'},{status:503,headers:{'Cache-Control':'no-store'}});
+      if(env.STORAGE_DISABLED==='1'||!env.STORAGE)return Response.json({ok:false,error:'Storage service disabled or unbound'},{status:503,headers:{'Cache-Control':'no-store'}});
       return env.STORAGE.fetch(new Request('https://storage.internal/health'));
     }
     if(path.startsWith('/api/v2/')){
       if(!['GET','POST'].includes(request.method))return new Response(null,{status:405,headers:{Allow:'GET, POST'}});
       if(request.method==='POST'&&request.headers.get('origin')&&request.headers.get('origin')!==url.origin)
         return Response.json({error:'Origin mismatch'},{status:403,headers:{'Cache-Control':'no-store'}});
-      if(!env.STORAGE)return Response.json({error:'Storage service unavailable'},{status:503,headers:{'Cache-Control':'no-store'}});
+      if(env.STORAGE_DISABLED==='1'||!env.STORAGE)return Response.json({error:'Storage service temporarily disabled'},{status:503,headers:{'Cache-Control':'no-store'}});
       return env.STORAGE.fetch(request);
     }
     const listed=companies.find(([domain])=>pathFor(domain)===path);

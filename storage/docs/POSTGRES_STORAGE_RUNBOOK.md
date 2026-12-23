@@ -165,11 +165,14 @@ When PostgreSQL is later authorized for production cutover, follow a zero-downti
 1. **Stage A — Shadow Read-Only Drill**: Export D1 snapshot read-only → import to isolated staging PostgreSQL → pass `verify.mjs` 2x (idempotency + parity).
 2. **Stage B — Feature-Flagged Dual-Write (D1 Primary, PG Shadow)**: Keep existing Cloudflare D1 (`env.EXCHANGE`) as source of truth; mirror writes asynchronously to PG and compare digests. Rollback = flip feature flag `PG_SHADOW_WRITE=false` (zero user impact).
 3. **Stage C — Cutover (PG Primary, D1 Frozen Snapshot)**: Take final pre-cutover D1 backup + PG snapshot before switching `STORAGE_BACKEND=postgres`.
-4. **Emergency Rollback from Stage C**:
-   - Step 1: Flip `STORAGE_BACKEND=d1` on Worker config (or revert Worker deployment version via `wrangler rollback` — takes < 30 seconds).
-   - Step 2: Freeze PG writes (`REVOKE INSERT, UPDATE, DELETE` from `loka_app_rw`) to preserve forensic state in `audit_events` and `deals`.
-   - Step 3: Reconcile any transactions created during the PG-primary window using `audit_events` and `deals.deal_no` before re-enabling writes.
-   - Step 4: For schema migration rollback, prefer forward-fix migrations (`0005_...sql`); only restore from the pre-migration `pg_dump` snapshot if a migration failed prior to traffic cutover (all migrations execute inside `BEGIN ... COMMIT` transactions, so any partial SQL failure rolls back automatically).
+4. **Emergency Rollback from Stage C (Three Built-In Layers)**:
+   - **Layer 1 — Instant Hot Kill-Switch (0s redeploy)**: Set Pages env var `STORAGE_DISABLED=1` on `loka-round-exchange`; `deploy/pages/_worker.js` immediately returns `503` on `/api/v2/*` and `/api/storage/health` while keeping `/api/rounds/*` (D1) 100% live.
+   - **Layer 2 — One-Command CLI Rollback Script (`< 30s`)**:
+     - Dry-run preview (safe): `./storage/cloudflare/rollback_prod.sh --dry-run`
+     - Execute Pages rollback to pre-STORAGE deployment `3b5b565a-6da7-4aea-ae5f-20cefe12d089`: `./storage/cloudflare/rollback_prod.sh --execute`
+     - Execute Storage Worker rollback: `./storage/cloudflare/rollback_prod.sh --execute --worker`
+   - **Layer 3 — Cloudflare Dashboard 1-Click Rollback**: In Cloudflare Pages → `loka-round-exchange` → Deployments, roll back to `3b5b565a-6da7-4aea-ae5f-20cefe12d089` (pre-STORAGE pure D1 deployment).
+   - **Forensic & Schema Safety**: Freeze PG writes (`REVOKE INSERT, UPDATE, DELETE` from `loka_app_rw`) to preserve `audit_events` and `deals` in `loka_exchange_prod`. For schema rollback, prefer forward-fix migrations; only restore from pre-migration `pg_dump` snapshot if a migration failed prior to traffic cutover.
 
 ---
 
