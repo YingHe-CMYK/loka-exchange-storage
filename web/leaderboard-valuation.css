@@ -1,0 +1,80 @@
+.ranking-panel { scroll-margin-top:20px; }
+.ranking-panel .rank-model-note { margin:0 0 12px; color:#586473; font-size:13px; line-height:1.5; }
+.ranking-panel .rank-match-count {
+  margin-inline-start:12px; font:500 13px/1.4 "Loka Plex",Arial,sans-serif;
+  color:#5e6974; letter-spacing:normal; vertical-align:middle; white-space:nowrap;
+}
+.ranking-panel th.rank-valuation,.ranking-panel td.rank-valuation { text-align:right; font-variant-numeric:tabular-nums; }
+.ranking-panel .rank-valuation-link {
+  display:inline-grid; min-height:44px; align-content:center; justify-items:end;
+  color:#242a32; text-decoration:none; line-height:1.25; border-radius:3px;
+}
+.ranking-panel .rank-valuation-link:is(:hover,:focus-visible) strong { color:#204c73; text-decoration:underline; text-underline-offset:3px; }
+.ranking-panel .rank-base-value { font-weight:600; }
+.ranking-panel .rank-mobile-value-date { display:none; }
+.ranking-panel .rank-mobile-founder,.ranking-panel td:nth-child(n+4) .rank-mobile-growth,
+.ranking-panel .rank-valuation-link .rank-mobile-basis,.ranking-panel [hidden] { display:none; }
+.ranking-panel[data-disclosures="false"] tr > .rank-valuation { display:none; }
+.ranking-panel td .rank-disclosure-date { font-weight:400; }
+.ranking-panel td:nth-child(n+4) small.rank-growth-period {
+  max-width:18ch; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; vertical-align:top;
+}
+.ranking-panel[data-ranking="valuation"] .value-type,.ranking-panel[data-ranking="valuation"] .value-date {
+  color:#596572; font-weight:400; text-align:left; font-variant-numeric:tabular-nums;
+}
+.ranking-panel[data-ranking="valuation"] td:nth-child(2) .rank-category { display:block; text-align:left; margin:2px 0 0; }
+.pricing-controls { display:flex; align-items:end; flex-wrap:wrap; gap:16px; }
+.pricing-controls label:first-child { flex:1; min-width:min(100%,210px); }
+.pricing-controls select { min-height:44px; }
+.pricing-list-row>span:last-child { display:grid; justify-items:end; align-content:center; }
+.pricing-list-row>span:last-child small { display:none; }
+.pricing-list-row time { font-size:12px; color:#5e6b78; }
+.pricing-pager { display:flex; gap:12px; padding-top:16px; }
+.pricing-pager[hidden] { display:none; }
+.valuation-filter {
+ display:inline-flex; max-width:100%; flex-wrap:wrap; align-items:center; gap:3px;
+ margin:0 0 10px; padding:3px; border:1px solid #e2e5e8; border-radius:8px;
+ background:#f8f9fa;
+}
+.valuation-filter[hidden] { display:none; }
+.valuation-filter button {
+ display:inline-flex; align-items:baseline; gap:6px; padding:6px 10px;
+ border:1px solid transparent; border-radius:5px; color:#535b64; background:transparent;
+ font:500 13px/1.45 "Loka Plex",Arial,sans-serif; letter-spacing:normal;
+}
+.valuation-filter button span { color:#646d76; font-size:11px; font-variant-numeric:tabular-nums; }
+.valuation-filter button[aria-pressed="true"] { background:white; color:#191e24; border-color:#d5d9dd; }
+.valuation-filter button:hover { background:#eceef0; }
+.pricing-directory .valuation-filter { margin-top:14px; }
+@media(max-width:740px){
+ .valuation-filter { gap:0; padding:2px; }
+ .valuation-filter button { font-size:12px; min-height:34px; gap:4px; padding:6px; align-items:center; }
+ .ranking-panel[data-disclosures="true"] table { width:100%; table-layout:fixed; }
+ .ranking-panel[data-disclosures="true"] tr > :is(th,td):nth-child(2) { width:37%; }
+ .ranking-panel[data-disclosures="true"] tr > :is(th,td):nth-child(3),
+ .ranking-panel[data-disclosures="true"] tr > :is(th,td):nth-child(6),
+ .ranking-panel[data-disclosures="true"] tr > :is(th,td):nth-child(7) { display:none; }
+ .ranking-panel[data-disclosures="true"] tr > .rank-valuation { display:table-cell; width:36%; }
+ .ranking-panel[data-disclosures="true"] .name { overflow-wrap:anywhere; }
+ .ranking-panel[data-disclosures="true"] .rank-mobile-founder,
+ .ranking-panel[data-disclosures="true"] td:nth-child(n+4) small.rank-mobile-growth { display:block; white-space:normal; color:#5e6974; font-size:11px; line-height:1.25; }
+ .ranking-panel[data-disclosures="true"] .rank-source-kind,.ranking-panel td:has(.rank-mobile-founder) .rank-category { display:none; }
+ .ranking-panel[data-disclosures="false"] tr > :is(th,td):nth-child(6),
+ .ranking-panel[data-ranking="growth"][data-disclosures="true"] tr > :is(th,td):nth-child(6) { display:table-cell; }
+ .ranking-panel[data-disclosures="false"] tr > :is(th,td):nth-child(7),
+ .ranking-panel[data-ranking="allocation"] tr > :is(th,td):nth-child(6),
+ .ranking-panel[data-ranking="growth"][data-disclosures="true"] tr > :is(th,td):nth-child(4) { display:none; }
+ .ranking-panel[data-ranking="allocation"] tr > :is(th,td):nth-child(7) { display:table-cell; }
+ .ranking-panel .rank-model-note { font-size:12px; margin-bottom:6px; }
+ .ranking-panel .rank-match-count { margin-inline-start:8px; font-size:12px; }
+ .ranking-panel[data-ranking="valuation"][data-disclosures="true"] tr > :is(.value-type,.value-date) { display:none; }
+ .ranking-panel[data-ranking="valuation"][data-disclosures="true"] tr > :is(th,td).rank-valuation { display:table-cell; width:43%; }
+ .ranking-panel[data-ranking="valuation"] .rank-valuation-link .rank-mobile-basis { display:block; font-size:11px; font-weight:400; white-space:normal; color:#586570; }
+ .ranking-panel[data-ranking="valuation"] td:nth-child(2) .rank-category { display:none; }
+ .ranking-panel[data-ranking="valuation"] .rank-mobile-value-date { display:block; font-size:11px; color:#586570; }
+}
+@media(max-width:600px){
+ .pricing-directory .pricing-list-head,.pricing-directory .pricing-list-row { grid-template-columns:minmax(0,1fr) minmax(127px,.85fr); }
+ .pricing-list-head>span:nth-child(2),.pricing-list-row>.directory-value-type,.pricing-list-row>span:last-child time { display:none; }
+ .pricing-list-row>span:last-child small { display:block; color:#5e6b78; font-size:11px; }
+}

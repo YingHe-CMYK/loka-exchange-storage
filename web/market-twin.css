@@ -1,0 +1,10 @@
+#marketTwin{position:fixed;z-index:10001;right:18px;bottom:78px;width:min(370px,calc(100vw - 36px));max-height:70dvh;overflow:auto;background:#fff;color:#181a20;border:1px solid #dce4e1;border-radius:18px;box-shadow:0 12px 50px #152b2522;padding:20px;box-sizing:border-box;font:14px/1.6 system-ui,sans-serif}
+#marketTwin h2{font-size:19px;margin:0}#marketTwin p{margin:12px 0}#marketTwin button,#marketTwin a{display:inline-block;padding:8px 12px;margin:4px 6px 0 0;border-radius:8px;border:1px solid #dce4e1;background:white;color:#16564d;cursor:pointer;text-decoration:none}#marketTwin .closeTwin{float:right;margin:0}
+#lt-dot{--orb-size:100px;position:fixed;right:max(16px,env(safe-area-inset-right));bottom:max(12px,env(safe-area-inset-bottom));z-index:10000;display:grid;justify-items:center;gap:1px;width:auto;max-width:142px;padding:2px 4px;background:transparent;color:#181a20;border:0;box-shadow:none;cursor:pointer}
+#lt-dot #twin-avatar{display:block;position:relative;width:var(--orb-size);height:var(--orb-size);filter:drop-shadow(0 5px 8px #352a4624);transition:transform .2s}
+#lt-dot canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#marketTwinName{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:600 14px/1.5 system-ui;background:#fffffff2;border-radius:12px;padding:1px 9px}
+#lt-dot:hover #twin-avatar{transform:translateY(-3px)}
+#marketTwin{bottom:calc(146px + env(safe-area-inset-bottom));max-height:calc(100dvh - 166px - env(safe-area-inset-bottom))}
+@media(max-width:600px){#lt-dot{--orb-size:78px;right:10px}#marketTwin{bottom:calc(120px + env(safe-area-inset-bottom));max-height:calc(100dvh - 138px - env(safe-area-inset-bottom))}}
+@media(prefers-reduced-motion:reduce){#lt-dot #twin-avatar{transition:none;transform:none}}

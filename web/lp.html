@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><meta name="referrer" content="no-referrer" /><link rel="stylesheet" href="/exchange-font.css"><title>
+    LP research brief · Loka
+  </title>
+  <main id="brief">Loading LP brief…</main>
+  <script src="distribution.js"></script>
+  <script src="forecast.js"></script>
+  <script>
+    const esc = (s) =>
+        String(s ?? "").replace(
+          /[&<>"']/g,
+          (c) =>
+            ({
+              "&": "&amp;",
+              "<": "&lt;",
+              ">": "&gt;",
+              '"': "&quot;",
+              "'": "&#39;",
+            })[c],
+        ),
+      usd = (n) => "$" + Math.round(n).toLocaleString("en-US");
+    (async () => {
+      try {
+        const res = await fetch(
+            "/lp-api/" + encodeURIComponent(location.hash.slice(1)),
+          ),
+          j = await res.json();
+        if (!res.ok) throw Error(j.error);
+        const rendered = new DOMParser().parseFromString(
+          editionHTML(j),
+          "text/html",
+        );
+        document.title = rendered.title;
+        document.head.append(...rendered.querySelectorAll("style"));
+        document.body.replaceChildren(...rendered.body.childNodes);
+      } catch (e) {
+        document.querySelector("#brief").textContent = e.message;
+      }
+    })();
+  </script>
+</html>

@@ -1,0 +1,21 @@
+// Production Cloudflare Storage Worker for Loka Cash Flow Exchange.
+// Reachable ONLY via Service Binding (STORAGE) from exchange.loka.cash.
+// workers_dev & preview_urls are disabled; /api/staging/* returns 404 in production.
+{
+  "name": "loka-exchange-storage-prod",
+  "main": "./worker-entry.mjs",
+  "compatibility_date": "2026-05-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "vars": {
+    "LOKA_ENV": "production",
+    "LOKA_PII_KEY_VERSION": "prod-v1"
+  },
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "4a031715502d48ed9d5b4539b087e891"
+    }
+  ]
+}

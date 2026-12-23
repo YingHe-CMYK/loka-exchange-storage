@@ -1,0 +1,20 @@
+// Isolated Cloudflare Staging Worker configuration for Loka PostgreSQL Storage.
+// Does NOT touch deploy/pages/wrangler.jsonc or production exchange.loka.cash.
+{
+  "name": "loka-exchange-storage-staging",
+  "main": "./worker-entry.mjs",
+  "compatibility_date": "2026-05-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "vars": {
+    "LOKA_ENV": "staging",
+    "LOKA_PII_KEY_VERSION": "stg-v1"
+  },
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "02ad2b12933147869a304519a292e036"
+    }
+  ]
+}

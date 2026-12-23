@@ -1,0 +1,113 @@
+/* Reuse the Exchange's white canvas, legible figures and quiet controls. */
+#app .acq{--ink:#191c23;--muted:#606978;--rule:#e4e7eb;text-align:left;color:var(--ink);font-size:16px;line-height:1.5;overflow-wrap:anywhere}
+#app #buyerBrief{max-width:744px;margin:0 auto;padding:12px 0 64px}
+#app .acq nav{display:flex;gap:22px;min-height:40px;padding:0;margin:0 0 28px;flex-wrap:wrap;justify-content:flex-start;align-items:center;border-bottom:1px solid var(--rule)}
+#app .acq a,#app .acq button{font:inherit;text-decoration:none;font-weight:550;color:var(--ink)}
+#app .acq nav a,#app .acq .brief-row>a{font-size:14px;text-decoration:underline;text-decoration-color:#bcc4ce;text-underline-offset:4px}
+#app .acq h1,#app .acq h2,#app .acq h3{font-family:inherit;line-height:1.2;letter-spacing:-.025em;margin:0;color:var(--ink);font-weight:650}
+#app .acq h1{font-size:clamp(29px,4vw,38px)}
+#app .acq h2{font-size:22px}
+#app .acq h3{font-size:19px}
+#app .acq p{max-width:66ch;font-size:16px;color:#465061;line-height:1.5;margin:10px 0}
+#app .acq small{font-size:14px;font-weight:400;color:var(--muted);letter-spacing:normal;display:block}
+#app .acq form{display:grid;gap:18px;margin:28px 0 0;padding:0;border:0}
+#app .acq label{display:flex;flex-direction:column;gap:7px;color:#333c48;font-size:14px;font-weight:550;margin:0}
+#app .acq label.agree{flex-direction:row;align-items:flex-start;gap:10px;font-weight:400;max-width:64ch;cursor:pointer}
+#app .acq :is(input,textarea){width:100%;min-width:0;font:inherit;font-size:16px;font-weight:400;line-height:1.45;color:var(--ink);padding:11px 13px;box-sizing:border-box;border:1px solid #cfd4da;border-radius:9px;background:#fff;resize:vertical;box-shadow:none;margin:0}
+#app .acq :focus-visible{outline:2px solid #495878;outline-offset:2px}
+#app .acq input[type=checkbox]{width:17px;height:17px;margin:2px 0 0;flex-shrink:0;accent-color:var(--ink)}
+#app .acq .brief-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+#app .acq .brief-row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+#app .acq .between{justify-content:space-between}
+#app .acq .brief-row:empty{display:none}
+#app .acq button{margin:0;display:inline-flex;justify-content:center;align-items:center;padding:10px 15px;min-height:42px;font-size:14px;line-height:1.3;border-radius:9px;border:1px solid #d8dde3;background:#fff;box-shadow:none;cursor:pointer}
+#app .acq button:hover{background:#f2f4f6}
+#app .acq button.strong,#app .acq button[value=login]{background:var(--ink);border-color:var(--ink);color:white}
+#app .acq button.strong:hover{background:#363d49}
+#app .acq button:disabled{opacity:.5;cursor:default}
+#app .acq .brief-group,#app .acq article,#app #sellerIntros{border-top:1px solid var(--rule);margin:18px 0;padding-top:20px}
+#app .acq article{padding:20px 0 4px}
+#app .acq .facts{font-variant-numeric:tabular-nums;color:var(--muted);gap:20px;font-size:15px;margin:10px 0 15px}
+#app .acq b{color:var(--ink);font-weight:600}
+#app .acq .consent,#app .acq #briefPreview{padding:16px 18px;background:#f6f7f9;border-radius:10px;margin:4px 0;font-size:15px}
+#app .acq .consent{margin-top:14px}
+#app .acq :is(.consent,#briefPreview) p{font-size:15px;margin:4px 0 0}
+#app .acq .consent p{margin:0 0 10px}
+#app .acq .consent .brief-row,#app .acq .contact+small{margin:12px 0}
+#app .acq p[role=status]{margin:0;color:#9e3124}
+#app .acq #briefLogin:not(:empty){border-top:1px solid var(--rule);padding:25px 0}
+#app .acq .close-search>button,#app .acq [data-do=refresh]{font-weight:500;color:var(--muted);border:0;padding:8px 0}
+#app .acq .close-search{text-align:right;border-top:1px solid var(--rule)}
+#app .acq .consent{text-align:left}
+@media(max-width:600px){#app .acq .brief-fields{grid-template-columns:1fr 1fr;gap:14px 10px}#app .acq .brief-fields label:last-child{grid-column:1/-1}#app .acq .brief-fields label{font-size:13px}#app .acq nav{margin-bottom:21px}#app .acq form{gap:16px;margin-top:21px}#app .acq p{font-size:15px}#app .acq :is(button,nav a){min-height:44px;display:inline-flex;align-items:center}#app .acq .brief-row{gap:9px}#app .acq .facts{gap:16px}}
+/* Keep the AI entry in the header when the user is reviewing private details. */
+@media(max-width:800px){
+ body:has(#buyerBrief,#sellerInbox,#saleEdit,#salePage) .xt-dock{display:none}
+ body:has(#buyerBrief,#sellerInbox,#saleEdit,#salePage) header .navlinks{display:flex;flex-wrap:nowrap;overflow-x:auto;justify-content:flex-start;white-space:nowrap;gap:18px;scrollbar-width:none;max-width:100%}
+ body:has(#buyerBrief,#sellerInbox,#saleEdit,#salePage) header .navlinks a{padding:10px 0;flex-shrink:0}
+ body:has(#buyerBrief) header .navlinks{display:none}
+}
+#app #buyerBrief .strong[type=submit]{background:#191c23}
+#app #buyerBrief label input,#app #buyerBrief label textarea{font-weight:400}
+
+#app .acq .check-answer{padding:16px 18px;border-radius:10px;background:#f5f7fa}
+#app .acq .check-answer p{white-space:pre-wrap}
+#app #myChecks:not(:empty){margin:22px 0 0;border-bottom:1px solid #e4e7eb}
+#app #myChecks article a{text-decoration:underline;text-underline-offset:4px;text-decoration-color:#c0c6cf}
+@media(max-width:570px){#app #buyerBrief nav{gap:0 14px}#app #buyerBrief nav a{font-size:13px}}
+#app .acq .check-example{margin:18px 0 12px;border:1px solid #e3e7ed;border-radius:12px;font-size:14px;line-height:1.55}
+#app .acq .check-example summary{padding:14px 17px;cursor:pointer;font-weight:600}
+#app .acq .check-example summary span{font-weight:400;color:#515d6e;margin-left:14px}
+#app .acq .check-example>div{padding:4px 18px 18px}
+#app .acq .check-example dl{display:grid;grid-template-columns:1fr max-content;margin:14px 0;gap:6px 12px}
+#app .acq .check-example dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
+#app .acq .check-example :is(dt,dd):nth-child(7),#app .acq .check-example dd:nth-child(8){padding-top:8px;border-top:1px solid #e3e7ed;font-weight:600}
+#app .acq .check-example p{font-size:14px;line-height:1.55;margin:10px 0}
+#app .acq .check-example a{font-size:14px;text-decoration:underline;text-underline-offset:3px}
+@media(max-width:515px){#app .acq .check-example summary span{display:block;margin:3px 0 0 17px}}
+#app .acq .review-work{margin:20px 0 4px;color:var(--ink)}
+#app .review-work .trial-mark{font-size:12px;letter-spacing:.01em;margin-bottom:12px}
+#app .review-work h3{font-size:19px}
+#app .review-work .check-price{font-size:22px;font-variant-numeric:tabular-nums;letter-spacing:-.03em}
+#app .review-work .brief-row{margin:15px 0 0}
+#app .review-work .brief-row.between{margin:0 0 5px}
+#app .review-work p{font-size:15px;line-height:1.55}
+#app .review-work [role=status]:not(:empty){margin-top:14px}
+#app .review-ledger{overflow-x:auto;margin:16px 0 12px;border-block:1px solid #e0e5ec}
+#app .review-ledger table{display:table;table-layout:auto;border-collapse:collapse;width:100%;min-width:0;margin:0;font-size:14px;line-height:1.45;white-space:nowrap;font-variant-numeric:tabular-nums}
+#app .review-ledger tr{display:table-row;background:white}
+#app .review-ledger th,#app .review-ledger td{display:table-cell;padding:11px 8px;color:#1e2329;text-align:right;font-weight:400;background:white;border:0;border-bottom:1px solid #edf0f3}
+#app .review-ledger thead th{font-size:13px;color:var(--muted)}
+#app .review-ledger tr>:first-child{padding-left:0;text-align:left;position:sticky;left:0;background:white;color:#536171}
+#app .review-ledger tr>:last-child{padding-right:0}
+#app .review-ledger tbody tr:nth-child(5)>*{font-weight:650;color:#191c23}
+#app .review-ledger tbody tr:last-child>*{border-bottom:0}
+#app .review-work p.variance{font-size:14px;line-height:1.55}
+@media(max-width:580px){
+ #app .review-ledger th,#app .review-ledger td,#app .review-ledger thead th{font-size:12px;padding:10px 4px}
+ #app .review-ledger tr>:first-child{max-width:92px;white-space:normal}
+ #app .review-work h3{font-size:17px}
+ #app .review-work .check-price{font-size:19px}
+}
+#app .acq .seller-record:not(:empty){margin:18px 0 4px;padding:20px clamp(12px,2vw,26px);border:1px solid var(--rule);container-type:inline-size;background:white;border-radius:14px}
+#app #sellerIntros .seller-record button.strong{background:#191c23;color:white;border-color:#191c23}
+#app .acq .seller-record select{margin-bottom:12px}
+#app .acq .seller-record .sheet-paste textarea{margin-bottom:10px}
+#app .acq .seller-record .statement-editor{min-width:0;gap:9px;grid-template-columns:minmax(0,1fr)}
+#app .acq .seller-record .statement-editor [data-variance]:not(:empty){color:#99401e}
+#app .acq .seller-record .statement-editor label:first-of-type:not(.agree){border-bottom:1px solid #e4e7eb;padding-bottom:12px}
+#app .acq .seller-record summary{cursor:pointer;color:var(--ink);font-weight:550}
+#app .acq .seller-record :is(summary,small){margin-bottom:10px}
+#app .acq .seller-record p{font-size:15px}
+#app .acq .seller-record .record-url{font-size:14px;overflow-wrap:anywhere;background:#f5f7fa;padding:10px 14px;border-radius:8px}
+#app .acq .seller-record select{min-width:0;max-width:100%;padding:12px 10px;color:var(--ink);border:1px solid #cfd4da;border-radius:8px;background:#fff;font-family:inherit;font-size:16px}
+#app .acq .seller-record [role=status]:not(:empty){color:#9e331f;margin:12px 0}
+#app .acq .statement-months{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+#app .acq .statement-months fieldset{margin:0;min-width:0;padding:10px 0;border:0;display:grid;gap:10px}
+#app .acq .statement-months legend{font-weight:600;padding:0}
+#app .acq .statement-months label{margin:0;font-size:14px;font-weight:400}
+#app .acq .statement-months input{min-width:0;padding:9px;text-align:right;font-variant-numeric:tabular-nums}
+@container (max-width:560px){
+ #app .acq .statement-months{grid-template-columns:minmax(0,1fr)}
+ #app .acq .statement-months label{display:grid;align-items:center;grid-template-columns:minmax(0,1fr) minmax(104px,46%)}
+}

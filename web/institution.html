@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><link rel="icon" href="/loka-symbol.svg" /><title>
+    Institutional investing · Loka</title
+  ><link rel="stylesheet" href="institution.css" />
+  <header>
+    <a href="/"><img src="/loka-logo.svg" width="90" alt="Loka" /></a
+    ><span>Institutional investing</span><button id="account"></button>
+  </header>
+  <main id="view"></main>
+  <button class="dot" id="dot" aria-controls="drawer" aria-label="Open my Twin">
+    <i></i> My Twin
+  </button>
+  <aside id="drawer" hidden aria-label="Investment Twin">
+    <div class="line">
+      <div class="avatar-title">
+        <span id="twin-avatar" aria-hidden="true"
+          ><canvas></canvas><canvas></canvas
+        ></span>
+        <div>
+          <small>LokaChat</small>
+          <h2>Investment Twin</h2>
+        </div>
+      </div>
+      <button id="close" aria-label="Close Twin">×</button>
+    </div>
+    <div id="chat"></div>
+  </aside>
+  <script src="/rive-face/chat-orb.js"></script>
+  <script src="/rive-face/chat-face.js"></script>
+  <script src="/presence.js"></script>
+  <script src="research-notes.js"></script>
+  <script src="workspace.js"></script>
+  <script src="twin-passages.js"></script>
+  <script src="conversation.js"></script>
+  <script src="edition-controls.js"></script>
+  <script src="distribution.js"></script>
+  <script src="forecast.js"></script>
+  <script src="rounds.js"></script>
+  <script src="twin-consent.js"></script><script src="institution.js"></script>
+</html>

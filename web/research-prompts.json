@@ -1,0 +1,14 @@
+{
+  "Healthcare": "Which clinic renewals have been collected and how much support labor is required per active clinic?",
+  "Voice": "How do call minutes, telephony fees and human review affect cash generated per customer?",
+  "Sales": "How many customers continued paying after a campaign ended, and what did data enrichment and delivery cost?",
+  "Developer tools": "How do infrastructure and support costs change as a paying team expands its deployment?",
+  "Support": "How many support requests require a paid human handoff and what does that cost per account?",
+  "Finance": "Which invoices correspond to settled customer payments, and what costs recur each month to deliver the service?",
+  "Education": "How do renewals and refunds differ between individual subscribers and institutional customers?",
+  "Media": "Which production or inference costs rise with paid usage, and when are customer invoices collected?",
+  "Operations": "Which implementation or service fees recur and how much onboarding labor must be paid before collecting them?",
+  "Productivity": "How many users renew a paid subscription and what are the support and compute costs per retained account?",
+  "Data": "Which data licenses renew alongside customer contracts and how sensitive is cost to usage?",
+  "Enterprise": "How much invoiced recurring revenue has been collected and how concentrated are those receipts?"
+}

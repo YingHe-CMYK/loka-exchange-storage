@@ -1,0 +1,115 @@
+/* Keep Exchange's type scale. A graphite mark distinguishes Twin from funding actions. */
+body > header > nav .xt-nav, .exchange-twin-actions .xt-ask {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+}
+body > header > nav .xt-nav {
+  flex: none; min-height: 40px; padding: 0 12px; margin-left: 2px;
+  border: 1px solid #dfe2e6; border-radius: 24px; text-decoration: none;
+  background: #fff; color: #23262c;
+  font-family: inherit; font-size: 14px; font-weight: 600; line-height: 1.2;
+}
+body > header > nav:has(.xt-nav) > .navlinks { margin-left: auto; }
+.xt-mark { width: 18px; height: 18px; flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 2px; border-radius: 50%; background: currentColor; }
+.xt-mark i { width: 2px; height: 5px; border-radius: 2px; background: #fff; }
+.exchange-twin-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0 16px; font: inherit; }
+.exchange-twin-actions :is(button,a), .exchange-twin-window button, .exchange-twin-window footer>a {
+  box-sizing: border-box; width: auto; min-height: 40px; margin: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  padding: 8px 14px; border: 1px solid #d7dbe0; border-radius: 8px;
+  background: white; color: #242830; text-decoration: none;
+  font-family: inherit; font-size: 14px; font-weight: 600; line-height: 1.25; cursor: pointer;
+}
+.exchange-twin-actions .xt-primary, .exchange-twin-window .xt-primary { background: #23242a; border-color: #23242a; color: white; }
+.exchange-twin-actions .xt-ask .xt-mark i { background: #24252a; }
+.exchange-twin-actions :is(button,a):hover, .exchange-twin-window button:hover, body > header > nav .xt-nav:hover { border-color: #747c86; }
+.exchange-twin-actions .xt-primary:hover { background: #383941; }
+.exchange-twin-actions :focus-visible, .exchange-twin-window :focus-visible, .xt-dock :focus-visible, body > header > nav .xt-nav:focus-visible {
+  outline: 2px solid #404653; outline-offset: 3px;
+}
+.xt-dock {
+  --xt-ink: #252832; position: fixed; z-index: 12;
+  right: max(22px, env(safe-area-inset-right)); bottom: calc(20px + env(safe-area-inset-bottom));
+  display: inline-flex; align-items: center; padding: 5px; gap: 2px;
+  max-width: calc(100vw - 32px); box-sizing: border-box; isolation: isolate;
+  background: #fff; border: 1px solid #dfe1e6; border-radius: 32px;
+  box-shadow: 0 2px 4px #17192409, 0 8px 26px #17192412;
+}
+.xt-dock .xt-launcher {
+  display: flex; align-items: center; gap: 9px; min-width: 0; min-height: 44px;
+  padding: 0; border: 0; border-radius: 24px; color: var(--xt-ink); text-decoration: none; background: transparent;
+}
+.xt-dock .xt-orb {
+  position: relative; flex: none; width: 44px; height: 44px; overflow: hidden;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; border-radius: 50%;
+  border: 1px solid #8c909a;
+  background: radial-gradient(ellipse at 35% 20%, #fff 0%, #f6f6f6 21%, transparent 48%),
+    radial-gradient(ellipse at 69% 78%, #b6b9c2 1%, #dedfe5 28%, transparent 61%), #d8dade;
+  box-shadow: inset 2px 2px 4px #fff, inset -2px -3px 5px #777e8c6b, 0 1px 3px #1a1c2520;
+}
+.xt-orb::before {
+  content: ''; position: absolute; inset: 3px -8px 3px 3px;
+  border-top: 1px solid #9398a65c; border-left: 2px solid #fff9; border-radius: 50%; transform: rotate(-35deg);
+}
+.xt-orb i { width: 3.5px; height: 8px; border-radius: 99px; background: #363840; box-shadow: 0 1px 1px white; }
+.xt-hint { display: grid; align-content: center; gap: 2px; min-width: 0; max-width: min(210px, 40vw); text-align: left; }
+.xt-hint small { font: inherit; font-size: 10px; font-weight: 600; color: #6b6f79; line-height: 1.25; }
+.xt-hint strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; line-height: 1.3; }
+.xt-dock .xt-dismiss {
+  position: relative; align-self: center; flex: none; width: 30px; min-height: 36px; padding: 0; margin: 0;
+  border: none; border-radius: 20px; background: transparent; color: #737780; font: 400 17px/1 system-ui; cursor: pointer;
+}
+.xt-dock .xt-dismiss:hover { background: #f2f3f5; color: #252832; }
+.xt-dock.xt-compact { padding: 3px; }
+.xt-compact .xt-hint, .xt-compact .xt-dismiss { display: none; }
+body:has(dialog[open], [role="dialog"][aria-modal="true"]:not([hidden])) .xt-dock { visibility: hidden; }
+@media (hover:hover) and (prefers-reduced-motion:no-preference) {
+  .xt-orb { transition: transform .2s ease; }
+  .xt-launcher:hover .xt-orb { transform: translateY(-1px) rotate(-4deg); }
+  .xt-launcher:hover .xt-orb i { animation: xt-wink .5s ease 1; }
+  @keyframes xt-wink { 0%,35%,100% {transform:scaleY(1)} 50% {transform:scaleY(.22)} }
+}
+@media(max-width:740px) {
+  body > header > nav:has(.xt-nav) { display: flex; flex-wrap: wrap; align-items: center; height: auto; min-height: 56px; gap: 2px 12px; }
+  body > header > nav .xt-nav { display: inline-flex; order: 1; min-height: 40px; margin-left: auto; }
+  body > header > nav:has(.xt-nav) .navlinks { order: 2; width: 100%; margin-left: 0; justify-content: space-between; flex-wrap: wrap; }
+  .xt-dock { right: max(12px, env(safe-area-inset-right)); bottom: calc(12px + env(safe-area-inset-bottom)); }
+  .xt-dock .xt-dismiss { width: 36px; min-height: 44px; }
+  body:has(.xt-dock) > main { padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
+  body:has(input:focus, textarea:focus, select:focus, [contenteditable="true"]:focus) .xt-dock { visibility: hidden; }
+  .exchange-twin-actions :is(a,button) { min-height: 44px; }
+}
+.exchange-twin-window {
+  box-sizing: border-box; inset: 0; width: min(32rem, calc(100vw - 24px)); max-width: none;
+  max-height: 88vh; max-height: 88dvh; overflow: auto; margin: auto; padding: 0;
+  color: #1e232a; border: 1px solid #dfe1e4; border-radius: 14px;
+  background: white; box-shadow: 0 24px 70px #18202b28; font-family: inherit;
+}
+.exchange-twin-window::backdrop { background: #161a2360 }
+.exchange-twin-window header, .exchange-twin-window footer {
+  position: static; height: auto; min-height: 0; margin: 0; display: flex; align-items: center;
+  justify-content: space-between; gap: 8px; background: white; padding: 14px 20px; border: 0;
+}
+.exchange-twin-window header { border-bottom: 1px solid #e5e6e8 }
+.exchange-twin-window header button { border: 0; font-size: 22px; padding: 3px 9px }
+.exchange-twin-window h2, .exchange-twin-window h3 { margin: 0; color: #1f252b; font-family: inherit; }
+.exchange-twin-window h2 { font-size: 20px; line-height: 1.35; }
+.exchange-twin-window h3 { font-size: 17px; line-height: 1.4; margin-bottom: 8px; }
+.exchange-twin-window .xt-body { padding: 18px 20px; overflow-wrap: anywhere; font-size: 14px; line-height: 1.5; }
+.exchange-twin-window .xt-person { display: grid; justify-items: start; margin: 12px 0; gap: 3px; }
+.exchange-twin-window .xt-person small, .exchange-twin-window .xt-recipient, .exchange-twin-window .xt-status { color: #59616b; }
+.exchange-twin-window .xt-recipient { margin: 0; }
+.exchange-twin-window a { color: #303844; text-underline-offset: 3px; font-size: 13px; }
+.exchange-twin-window label { display: block; margin: 14px 0 6px; font-weight: 600; }
+.exchange-twin-window label>input, .exchange-twin-window label>textarea {
+  display: block; width: 100%; box-sizing: border-box; margin: 5px 0; padding: 9px 10px;
+  background: white; border: 1px solid #ccd0d6; border-radius: 6px; color: #20242b; font: 400 15px/1.45 system-ui;
+}
+.exchange-twin-window textarea { min-height: 125px; resize: vertical; }
+.exchange-twin-window .xt-status { margin: 0; padding: 0 20px 10px; font-size: 13px; }
+.exchange-twin-window .xt-status:empty { display: none; }
+.exchange-twin-window footer { position: sticky; bottom: 0; justify-content: flex-end; flex-wrap: wrap; border-top: 1px solid #e5e6e8; }
+.exchange-twin-window footer>a { display: inline-flex; align-items: center; text-decoration: none; }
+@media (max-width: 600px) {
+  .exchange-twin-actions button, .exchange-twin-window button, .exchange-twin-window footer>a { min-height: 44px; }
+  .exchange-twin-window label>input, .exchange-twin-window label>textarea { font-size: 16px; }
+}

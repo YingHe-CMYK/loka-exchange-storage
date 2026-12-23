@@ -1,0 +1,28 @@
+# Databases, dumps & local artifacts
+*.sqlite
+*.sqlite-*
+*.dump
+*.sql.bak
+.drill-artifacts/
+storage/.drill-artifacts/
+
+# Environment & credentials (never commit secrets)
+.env
+.env.*
+.neon
+*.pem
+*.key
+
+# Private data, compiled worker bundles & local review artifacts
+private/
+review/
+deploy/pages/public/_worker.js
+deploy/match-alerts/dist/
+
+# Dependencies & caches
+node_modules/
+.wrangler/
+__pycache__/
+*.pyc
+.ruff_cache/
+.DS_Store

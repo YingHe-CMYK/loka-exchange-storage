@@ -1,0 +1,3 @@
+#app :is(#buyerBrief,#sellerInbox,#saleEdit,#accountBox) form label[hidden]{display:none}
+#app #sellerInbox,#app #accountBox{margin:20px 0}
+#app #sellerInbox form{max-width:560px}

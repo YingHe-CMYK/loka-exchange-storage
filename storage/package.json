@@ -1,0 +1,23 @@
+{
+  "name": "loka-exchange-postgres-storage",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Isolated PostgreSQL backend storage, RBAC, unified deal ledger, evidence-backed reputation, and read-only SQLite migration drill for Loka Cash Flow Exchange.",
+  "scripts": {
+    "pg:up": "node postgres/docker-pg.mjs up",
+    "pg:down": "node postgres/docker-pg.mjs down",
+    "pg:status": "node postgres/docker-pg.mjs status",
+    "migrate": "node postgres/migrate.mjs",
+    "drill:inspect": "node postgres/drill/inspect.mjs",
+    "drill:run": "node postgres/drill/run_drill.mjs",
+    "drill:verify": "node postgres/drill/verify.mjs",
+    "e2e:matching": "node scripts/run_agent_matching_e2e.mjs",
+    "demo:matching": "node demo/start_demo.mjs",
+    "staging:ui": "node web/staging-server.mjs",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "dependencies": {
+    "pg": "^8.13.1"
+  }
+}

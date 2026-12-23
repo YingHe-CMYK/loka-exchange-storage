@@ -1,0 +1,10 @@
+{
+  "name":"loka-exchange-match-alerts",
+  "main":"worker.js",
+  "compatibility_date":"2026-05-01",
+  "workers_dev":false,
+  "preview_urls":false,
+  "services":[{"binding":"EXCHANGE","service":"loka-round-exchange"}],
+  "durable_objects":{"bindings":[{"name":"WATCHES","class_name":"MatchAlerts"}]},
+  "migrations":[{"tag":"v1","new_sqlite_classes":["MatchAlerts"]}]
+}

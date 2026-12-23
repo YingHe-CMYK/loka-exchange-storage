@@ -1,0 +1,16 @@
+.x-pricing {
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+.x-pricing .xp-value {
+  display: block;
+  color: var(--fg, #17191c);
+  font-size: clamp(24px, 2.25vw, 31px);
+  font-weight: 600;
+  letter-spacing: -.045em;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.x-pricing .xp-meta, .x-pricing .xp-note { color: #52606a; margin: 4px 0 0; font-size: 12px; line-height: 1.45; }
+.x-pricing .xp-note { max-width: 50ch; }

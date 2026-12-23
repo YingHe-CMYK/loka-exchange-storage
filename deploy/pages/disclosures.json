@@ -1,0 +1,307 @@
+{
+  "pingo.ai": {
+    "name": "Pingo",
+    "rows": [
+      {
+        "date": "2026-04-20",
+        "source": "https://www.buzzsprout.com/2522779/episodes/19048679-morrie-schonfeld-how-i-built-a-500k-mo-ai-app-so-you-can-just-copy-me",
+        "values": [
+          "Nearly $500,000 monthly revenue",
+          "3 million users"
+        ],
+        "metrics": [
+          [
+            "Monthly revenue",
+            "≈ $500,000"
+          ],
+          [
+            "Users",
+            "3,000,000"
+          ]
+        ]
+      },
+      {
+        "date": "2025-09-15",
+        "source": "https://techcrunch.com/2025/09/15/the-9-most-sought-after-startups-from-yc-demo-day/",
+        "values": [
+          "$250,000 monthly revenue"
+        ],
+        "metrics": [
+          [
+            "Monthly revenue",
+            "$250,000"
+          ]
+        ]
+      },
+      {
+        "date": "Aug 2025 · July figures",
+        "source": "https://www.ycombinator.com/launches/O6R-pingo-ai-ai-companion-that-helps-you-learn-languages",
+        "values": [
+          "$200,000 MRR",
+          "300,000+ users"
+        ],
+        "metrics": [
+          [
+            "MRR",
+            "$200,000"
+          ],
+          [
+            "Users",
+            "300,000+"
+          ]
+        ]
+      }
+    ]
+  },
+  "typingmind.com": {
+    "name": "TypingMind",
+    "rows": [
+      {
+        "date": "2024-02-26",
+        "source": "https://news.tonydinh.com/p/500k-milestone-my-reflections-after",
+        "values": [
+          "$15,000 MRR"
+        ],
+        "metrics": [
+          [
+            "MRR",
+            "$15,000"
+          ]
+        ]
+      }
+    ]
+  },
+  "sembly.ai": {
+    "name": "Sembly AI",
+    "rows": [
+      {
+        "date": "Filed 2025-03-21 · December 2024 MRR",
+        "source": "https://www.sec.gov/Archives/edgar/data/1779131/000166516025000459/offeringmemoformc.pdf#page=39",
+        "values": [
+          "$143,000 MRR",
+          "60,000+ meetings per month"
+        ],
+        "metrics": [
+          [
+            "MRR",
+            "$143,000"
+          ],
+          [
+            "Meetings / month",
+            "60,000+"
+          ]
+        ]
+      }
+    ]
+  },
+  "rezora.io": {
+    "name": "Rezora IO",
+    "rows": [
+      {
+        "date": "2026-11-17",
+        "source": "https://www.ycombinator.com/launches/Xi8-rezora-io-the-self-improving-ai-receptionist-actually-built-for-nontechnical-users",
+        "values": [
+          "$23,000 MRR",
+          "40+ businesses"
+        ],
+        "metrics": [
+          [
+            "MRR",
+            "$23,000"
+          ],
+          [
+            "Businesses",
+            "40+"
+          ]
+        ]
+      }
+    ]
+  },
+  "larkagents.com": {
+    "name": "Lark",
+    "rows": [
+      {
+        "date": "2026-10-22",
+        "source": "https://www.ycombinator.com/launches/W5s-lark-ai-agents-for-distributors",
+        "values": [
+          "104% monthly growth"
+        ],
+        "metrics": [
+          [
+            "Monthly growth",
+            "104%"
+          ]
+        ]
+      }
+    ]
+  },
+  "gojiberry.ai": {
+    "name": "Gojiberry AI",
+    "rows": [
+      {
+        "date": "2026-03-25",
+        "source": "https://www.ycombinator.com/launches/Pm3-gojiberryai-ai-gtm-brain-that-detects-buying-intent-runs-conversations-and-books-qualified-demos-automatically",
+        "values": [
+          "$112,000 MRR",
+          "44% monthly growth",
+          "1,000+ paying customers"
+        ],
+        "metrics": [
+          [
+            "MRR",
+            "$112,000"
+          ],
+          [
+            "Monthly growth",
+            "44%"
+          ],
+          [
+            "Paying customers",
+            "1,000+"
+          ]
+        ]
+      }
+    ]
+  },
+  "patientdesk.ai": {
+    "name": "Patientdesk.ai",
+    "rows": [
+      {
+        "date": "2026-03-21",
+        "source": "https://www.ycombinator.com/launches/Pka-patientdesk-ai-ai-native-operating-system-for-dental-clinics",
+        "values": [
+          "$50,000 MRR",
+          "39% monthly growth",
+          "60+ clinics"
+        ],
+        "metrics": [
+          [
+            "MRR",
+            "$50,000"
+          ],
+          [
+            "Monthly growth",
+            "39%"
+          ],
+          [
+            "Clinics",
+            "60+"
+          ]
+        ]
+      }
+    ]
+  },
+  "screenpipe.com": {
+    "name": "screenpipe",
+    "rows": [
+      {
+        "date": "2026-02-24",
+        "source": "https://www.linkedin.com/posts/louis030195_screenpipe-just-went-from-15k-to-50k-mrr-activity-7432061796900855809-JfKr",
+        "values": [
+          "$50,000 MRR",
+          "Up from $15,000 MRR in four weeks"
+        ],
+        "metrics": [
+          [
+            "MRR",
+            "$50,000"
+          ],
+          [
+            "MRR · 4 weeks earlier",
+            "$15,000"
+          ]
+        ]
+      }
+    ]
+  },
+  "sutrix.ai": {
+    "name": "Sutrix",
+    "rows": [
+      {
+        "date": "2026-11-03",
+        "source": "https://www.ycombinator.com/launches/WbF-sutrix-helping-healthcare-providers-monetize-clinical-data",
+        "values": [
+          "$20,000 MRR"
+        ],
+        "metrics": [
+          [
+            "MRR",
+            "$20,000"
+          ]
+        ]
+      }
+    ]
+  },
+  "localrank.so": {
+    "name": "LocalRank",
+    "rows": [
+      {
+        "date": "2026-12-10",
+        "source": "https://localrank.so/open/",
+        "values": [
+          "$31,650.5 MRR"
+        ],
+        "metrics": [
+          [
+            "MRR",
+            "$31,650.5"
+          ]
+        ]
+      }
+    ]
+  },
+  "moltsets.com": {
+    "name": "MoltSets",
+    "rows": [
+      {
+        "date": "2026-12-10",
+        "source": "https://moltsets.baremetrics.com/stats/mrr?end_date=2026-12-10&start_date=2026-10-31",
+        "values": [
+          "$118,141 MRR"
+        ],
+        "metrics": [
+          [
+            "MRR",
+            "$118,141"
+          ]
+        ]
+      }
+    ]
+  },
+  "userscom.com": {
+    "name": "Userscom",
+    "rows": [
+      {
+        "date": "2026-12-10",
+        "source": "https://www.userscom.com/open",
+        "values": [
+          "$190 estimated MRR"
+        ],
+        "metrics": [
+          [
+            "Est. MRR",
+            "$190"
+          ]
+        ]
+      }
+    ]
+  },
+  "kolbo.ai": {
+    "name": "Kolbo.AI",
+    "rows": [
+      {
+        "date": "2026-09-15",
+        "source": "https://www.linkedin.com/posts/zohar-vanunu-a6b62828b_im-honored-to-be-speaking-at-the-next-event-activity-7505518654982094849-I6Lm",
+        "values": [
+          "$40,000 MRR"
+        ],
+        "metrics": [
+          [
+            "MRR",
+            "$40,000"
+          ]
+        ]
+      }
+    ]
+  }
+}

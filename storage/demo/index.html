@@ -1,0 +1,699 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Loka 现金流交易所 · Agent 自动撮合 Demo（隔离环境）</title>
+  <style>
+    :root {
+      --bg: #0b1020;
+      --panel: #131a2e;
+      --panel-2: #19223b;
+      --border: #273355;
+      --text: #e6ecf8;
+      --muted: #93a3c7;
+      --accent: #4f8cff;
+      --green: #22c55e;
+      --amber: #f59e0b;
+      --red: #ef4444;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Hiragino Sans GB", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    .banner {
+      background: linear-gradient(90deg, #1d3557, #1e293b);
+      border-bottom: 1px solid var(--border);
+      padding: 10px 20px;
+      font-size: 13px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .banner b { color: #fbbf24; }
+    .container { max-width: 1360px; margin: 0 auto; padding: 18px 20px 60px; }
+    .topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    .topbar h1 { margin: 0; font-size: 22px; }
+    .role-tabs { display: flex; gap: 8px; flex-wrap: wrap; }
+    .role-btn {
+      background: var(--panel);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 14px;
+      cursor: pointer;
+      font-size: 13px;
+    }
+    .role-btn.active { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(410px, 1fr));
+      gap: 16px;
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+    }
+    .card h2 {
+      margin: 0 0 10px;
+      font-size: 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    .sub { color: var(--muted); font-size: 12px; margin-bottom: 12px; }
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+    .form-grid .full { grid-column: 1 / -1; }
+    label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+    input, select, textarea {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 6px;
+      padding: 7px 9px;
+      font-size: 13px;
+      font-family: inherit;
+    }
+    button.primary {
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      border-radius: 7px;
+      padding: 8px 14px;
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: 600;
+    }
+    button.secondary {
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 6px 11px;
+      cursor: pointer;
+      font-size: 12px;
+    }
+    button.ok { background: #15803d; color: #fff; border: none; border-radius: 6px; padding: 5px 10px; cursor: pointer; font-size: 12px; }
+    button.danger { background: #b91c1c; color: #fff; border: none; border-radius: 6px; padding: 5px 10px; cursor: pointer; font-size: 12px; }
+    .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .pill {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+    }
+    .pill.qualified, .pill.delivered, .pill.verified, .pill.accepted, .pill.active { background: rgba(34,197,94,.18); color: #4ade80; }
+    .pill.pending_verification, .pill.submitted, .pill.retrying, .pill.requested { background: rgba(245,158,11,.18); color: #fbbf24; }
+    .pill.failed, .pill.stale, .pill.expired, .pill.withdrawn, .pill.rejected, .pill.revoked { background: rgba(239,68,68,.18); color: #f87171; }
+    .pill.promoted, .pill.read { background: rgba(79,140,255,.22); color: #93c5fd; }
+    .item {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      margin-top: 8px;
+      font-size: 12.5px;
+    }
+    .item-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 4px; }
+    .mono { font-family: var(--mono); font-size: 11.5px; color: var(--muted); }
+    .toast {
+      position: fixed;
+      right: 18px;
+      bottom: 18px;
+      background: #1e293b;
+      border: 1px solid var(--accent);
+      color: var(--text);
+      padding: 10px 14px;
+      border-radius: 8px;
+      font-size: 13px;
+      max-width: 440px;
+      display: none;
+      z-index: 999;
+    }
+    .empty { color: var(--muted); font-size: 12.5px; padding: 10px 0; }
+    details summary { cursor: pointer; color: #93c5fd; font-size: 12px; margin-top: 4px; }
+    pre {
+      background: #0a0f1d;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 8px;
+      font-size: 11px;
+      overflow: auto;
+      max-height: 200px;
+      margin: 6px 0 0;
+    }
+  </style>
+</head>
+<body>
+  <div class="banner">
+    <div>
+      <b>隔离 Demo 环境</b> · 数据库：<span id="dbTarget" class="mono">加载中...</span> · 后台持续撮合每 10 秒自动巡检 · 不连接正式站 <code>exchange.loka.cash</code>，绝不联系真实项目方
+    </div>
+    <div class="row">
+      <button class="secondary" id="btnRefresh">刷新全部状态</button>
+      <button class="secondary" id="btnSweep">立即执行一轮全局撮合巡检</button>
+      <button class="danger" id="btnReset">重置隔离 Demo 数据</button>
+    </div>
+  </div>
+
+  <div class="container">
+    <div class="topbar">
+      <div>
+        <h1>现金流交易所 · Agent 自动撮合验证台</h1>
+        <div class="sub">完整演练：卖方按份挂牌（权益类型 / 份数 / 单价 / 币种 / 有效期）→ 连续经营现金流核实 → 硬条件自动撮合 → 离站通知真实送达 → 统一 DEAL 双方确认</div>
+      </div>
+      <div class="role-tabs">
+        <button class="role-btn active" data-role="buyer">买家视角（自动撮合）</button>
+        <button class="role-btn" data-role="seller">卖方视角（挂牌与现金流）</button>
+        <button class="role-btn" data-role="research">研究核实员（经营数据核实）</button>
+        <button class="role-btn" data-role="all">全局同屏联调</button>
+      </div>
+    </div>
+
+    <div class="grid" id="workspace">
+      <!-- 1. Buyer Mandate & Matches -->
+      <section class="card" data-pane="buyer">
+        <h2>1. 买方 Agent 自动撮合需求 <span class="pill active">USD Only</span></h2>
+        <div class="sub">预置 3 家已核实档案公司（tamarind.bio / numerionlabs.ai / postera.ai），但<b>不会把目录公司当成卖方</b>；仅真实有效挂牌参与撮合。</div>
+        <form id="mandateForm" class="form-grid">
+          <label class="full">需求标题
+            <input name="title" value="特拉华州 AI4Life 连续2个月3倍现金流（每份≤$3）" required />
+          </label>
+          <label class="full">私密需求描述（绝不泄露给外部推送渠道）
+            <input name="raw_query" value="我想买一家特拉华州注册的 AI4Life 公司，创始人最好来自斯坦福，现金流连续两个月增长到上月的 3 倍，每份最高出价 3 美元。" />
+          </label>
+          <label>交易形态
+            <select name="kind">
+              <option value="unit" selected>按份买入 (unit)</option>
+              <option value="business">收购整家公司 (business)</option>
+            </select>
+          </label>
+          <label>权益类型（按份）
+            <select name="right_type">
+              <option value="cashflow_unit" selected>现金流份额 (cashflow_unit)</option>
+              <option value="revenue_share_unit">收入分成份额 (revenue_share_unit)</option>
+            </select>
+          </label>
+          <label>行业方向
+            <input name="sector" value="AI4Life" />
+          </label>
+          <label>注册地硬条件
+            <input name="region" value="Delaware" />
+          </label>
+          <label>创始人院校
+            <input name="school" value="Stanford" />
+          </label>
+          <label>院校是否必选
+            <select name="require_school">
+              <option value="false" selected>优先项（不阻塞匹配）</option>
+              <option value="true">硬条件（必需）</option>
+            </select>
+          </label>
+          <label>价格上限 (USD)（按份=单价 / 整购=总价）
+            <input name="price_cap" type="number" step="0.01" value="3" />
+          </label>
+          <label>最少可售份数（仅按份）
+            <input name="min_available_units" type="number" value="100" />
+          </label>
+          <label>连续现金流增长月数（如 2 个月需 3 个连续月）
+            <input name="cashflow_months" type="number" value="2" />
+          </label>
+          <label>月环比倍数（如 3 倍）
+            <input name="cashflow_factor" type="number" step="0.1" value="3" />
+          </label>
+          <div class="full row">
+            <button type="submit" class="primary">创建 Agent 自动撮合规则</button>
+            <button type="button" class="secondary" id="btnBindWebhook">绑定离站 Webhook 通知渠道</button>
+          </div>
+        </form>
+        <div id="mandateList"></div>
+        <h3 style="margin:14px 0 6px;font-size:14px;">Agent 撮合命中结果（区分已核实 vs 待核实）</h3>
+        <div id="hitList"></div>
+      </section>
+
+      <!-- 2. Seller Listing & Cash Flow -->
+      <section class="card" data-pane="seller">
+        <h2>2. 卖方真实挂牌 & 连续现金流申报</h2>
+        <div class="sub">补充权益类型、出售份数、每份价格、币种（仅 USD）、有效期与卖方授权确认。所有状态变更写入不可篡改的状态历史。</div>
+        <form id="listingForm" class="form-grid">
+          <label>交易形态
+            <select name="kind">
+              <option value="unit" selected>按份出售 (unit)</option>
+              <option value="business">整家公司出售 (business)</option>
+            </select>
+          </label>
+          <label>权益类型
+            <select name="right_type">
+              <option value="cashflow_unit" selected>现金流份额 (cashflow_unit)</option>
+              <option value="revenue_share_unit">收入分成份额 (revenue_share_unit)</option>
+              <option value="whole_business">整家公司 (whole_business)</option>
+            </select>
+          </label>
+          <label>公司名称
+            <input name="name" value="Tamarind Bio" required />
+          </label>
+          <label>关联域名（用于核验注册地/院校）
+            <input name="domain" value="tamarind.bio" />
+          </label>
+          <label>行业
+            <input name="sector" value="AI4Life" required />
+          </label>
+          <label>MRR (USD)
+            <input name="mrr" type="number" value="45000" required />
+          </label>
+          <label>出售份数（按份）
+            <input name="available_units" type="number" value="500" />
+          </label>
+          <label>每份价格 USD（按份） / 整购总价（整购）
+            <input name="price" type="number" step="0.01" value="2.50" required />
+          </label>
+          <label>有效期（UTC ISO-8601）
+            <input name="expires_at" value="2099-01-01T00:00:00Z" />
+          </label>
+          <label>利润率 (%)
+            <input name="margin" type="number" value="40" />
+          </label>
+          <label class="full">业务说明
+            <input name="description" value="Computational protein design platform for life sciences" required />
+          </label>
+          <div class="full row">
+            <button type="submit" class="primary">发布卖方挂牌</button>
+          </div>
+        </form>
+        <h3 style="margin:14px 0 6px;font-size:14px;">我的挂牌（支持申报现金流 / 查状态历史 / 撤回）</h3>
+        <div id="sellerListingList"></div>
+        <h3 style="margin:14px 0 6px;font-size:14px;">收到的撮合确认请求（卖方收件箱）</h3>
+        <div id="sellerIntroList"></div>
+      </section>
+
+      <!-- 3. Research Verification -->
+      <section class="card" data-pane="research">
+        <h2>3. 研究团队 · 连续经营现金流核实台</h2>
+        <div class="sub">卖方自报的现金流处于 <code>submitted</code> 时，撮合结果只能标为<b>待核实</b>；仅当研究员工独立核实为 <code>verified</code> 后，后台才自动升级为 <code>qualified</code> 并发送离站通知！</div>
+        <div id="cashflowVerifyList"></div>
+        <h3 style="margin:14px 0 6px;font-size:14px;">后台自动撮合巡检日志 (agent_match_runs)</h3>
+        <div id="runList"></div>
+      </section>
+
+      <!-- 4. Off-site Notifications & Delivery Receipts -->
+      <section class="card" data-pane="buyer">
+        <h2>4. 离站通知渠道与真实送达状态</h2>
+        <div class="sub">买家关闭网页后，后台持续撮合仍会真实投递离站提醒；每一笔投递的渠道、HTTP 状态码、回执 ID 与重试流水均真实可查。</div>
+        <div id="channelList"></div>
+        <h3 style="margin:14px 0 6px;font-size:14px;">买方通知送达记录（含 attempts 明细）</h3>
+        <div id="notificationList"></div>
+        <h3 style="margin:14px 0 6px;font-size:14px;">模拟离线接收端实收 Webhook 请求（验证不泄露私密备注）</h3>
+        <div id="webhookInbox"></div>
+      </section>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    let state = { accounts: {}, webhookUrl: '', activeRole: 'buyer' };
+
+    const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    function toast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.style.display = 'block';
+      clearTimeout(toast._t);
+      toast._t = setTimeout(() => { el.style.display = 'none'; }, 4200);
+    }
+
+    async function api(path, { method = 'GET', role = 'buyer', body = null } = {}) {
+      const headers = {};
+      if (role && state.accounts[role]?.token) headers['Authorization'] = 'Bearer ' + state.accounts[role].token;
+      if (body !== null) headers['Content-Type'] = 'application/json';
+      const res = await fetch(path, { method, headers, body: body !== null ? JSON.stringify(body) : undefined });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+      return data;
+    }
+
+    function applyRoleFilter() {
+      document.querySelectorAll('.role-btn').forEach((b) => b.classList.toggle('active', b.dataset.role === state.activeRole));
+      document.querySelectorAll('[data-pane]').forEach((el) => {
+        el.style.display = (state.activeRole === 'all' || el.dataset.pane === state.activeRole) ? '' : 'none';
+      });
+    }
+
+    document.querySelectorAll('.role-btn').forEach((btn) => {
+      btn.onclick = () => { state.activeRole = btn.dataset.role; applyRoleFilter(); };
+    });
+
+    async function bootstrap() {
+      const info = await api('/demo/bootstrap', { role: null });
+      state.accounts = info.accounts;
+      state.webhookUrl = info.webhook_receiver_url;
+      document.getElementById('dbTarget').textContent = info.database;
+      await refreshAll();
+    }
+
+    async function refreshAll() {
+      const [mandates, hits, channels, notifs, myListings, intros, runs, hookLogs, allCashflows] = await Promise.all([
+        api('/api/v2/matching/mandates', { role: 'buyer' }),
+        api('/api/v2/matching/hits', { role: 'buyer' }),
+        api('/api/v2/notifications/channels', { role: 'buyer' }),
+        api('/api/v2/notifications', { role: 'buyer' }),
+        api('/api/rounds/sales/mine', { role: 'seller' }),
+        api('/api/rounds/introductions/mine', { role: 'seller' }),
+        api('/api/v2/matching/runs?limit=8', { role: 'research' }),
+        api('/demo/webhook-inbox', { role: null }),
+        api('/demo/cashflows', { role: null }),
+      ]);
+
+      // 1. Mandates
+      document.getElementById('mandateList').innerHTML = mandates.mandates.length
+        ? mandates.mandates.map((m) => `
+          <div class="item">
+            <div class="item-head">
+              <b>${esc(m.title || m.id)}</b>
+              <span class="pill ${esc(m.status)}">${esc(m.status)}</span>
+            </div>
+            <div class="mono">${esc(m.kind)} · 权益=${esc((m.right_types||[]).join(','))} · 行业=${esc(m.sector||'不限')} · 注册地=${esc(m.region||'不限')} · 院校=${esc(m.school||'不限')}${m.require_school?'(必需)':'(优先)'}</div>
+            <div class="mono">${m.kind==='unit' ? `单价≤$${m.max_unit_price??'不限'} · 份数≥${m.min_available_units??1}` : `总价≤$${m.max_price??'不限'}`} · 现金流=${m.cashflow_required ? `连续${m.cashflow_months}月≥${m.cashflow_factor}x` : '不要求'}</div>
+          </div>`).join('')
+        : '<div class="empty">尚未创建买方 Agent 撮合规则。点击上方按钮创建。</div>';
+
+      // 2. Hits
+      document.getElementById('hitList').innerHTML = hits.hits.length
+        ? hits.hits.map((h) => `
+          <div class="item">
+            <div class="item-head">
+              <b>${esc(h.listing.name)} (${esc(h.listing.right_type)})</b>
+              <span class="pill ${esc(h.match_status)}">${h.match_status === 'qualified' ? '已核实 · 完全匹配' : h.match_status === 'pending_verification' ? '待核实 (pending_verification)' : esc(h.match_status)}</span>
+            </div>
+            <div class="mono">${h.listing.kind === 'unit' ? `$${h.listing.unit_price}/份 × ${h.listing.available_units} 份 · 有效期 ${esc(h.listing.expires_at)}` : `整购 $${h.listing.asking}`}</div>
+            ${h.pending_reasons?.length ? `<div style="color:#fbbf24;margin-top:4px;">缺失/待核实项：${esc(h.pending_reasons.join(', '))}</div>` : ''}
+            ${h.promoted_deal_no ? `<div style="color:#93c5fd;margin-top:4px;">已生成统一交易号：<b>${esc(h.promoted_deal_no)}</b></div>` : ''}
+            <div class="row" style="margin-top:6px;">
+              ${h.match_status === 'qualified' ? `<button class="ok" onclick="promoteHit('${esc(h.id)}')">买家确认 · 发起双方撮合 (DEAL)</button>` : ''}
+              ${h.match_status === 'pending_verification' ? `<span class="mono">（现金流或企业资料核实通过后才可发起确认）</span>` : ''}
+            </div>
+            <details><summary>查看逐项核验明细</summary><pre>${esc(JSON.stringify(h.checks, null, 2))}</pre></details>
+          </div>`).join('')
+        : '<div class="empty">当前 0 条有效卖方命中（目录公司不会被当成在售卖方）。</div>';
+
+      // 3. Seller listings
+      document.getElementById('sellerListingList').innerHTML = myListings.listings.length
+        ? myListings.listings.map((l) => `
+          <div class="item">
+            <div class="item-head">
+              <b>${esc(l.name)} (${esc(l.right_type)})</b>
+              <span class="pill ${esc(l.listing_status)}">${esc(l.listing_status)}</span>
+            </div>
+            <div class="mono">ID: ${esc(l.id)} · 域名: ${esc(l.domain || '-')} · ${l.kind === 'unit' ? `$${l.unit_price}/份 × ${l.available_units} 份 · 到期 ${esc(l.expires_at)}` : `整购 $${l.asking}`}</div>
+            <div class="mono">已核实现金流月数: ${l.cashflow_summary?.verified_months || 0} · 待核实月数: ${l.cashflow_summary?.pending_months || 0}</div>
+            <div class="row" style="margin-top:6px;">
+              <button class="secondary" onclick="submitSampleCashflow('${esc(l.id)}', true)">申报连续 3 个月 3x 经营现金流</button>
+              <button class="secondary" onclick="submitSampleCashflow('${esc(l.id)}', false)">申报连续 3 个月 2x（不达标对照）</button>
+              <button class="secondary" onclick="viewHistory('${esc(l.id)}')">查状态历史</button>
+              ${l.active ? `<button class="danger" onclick="withdrawListing('${esc(l.id)}')">撤回挂牌</button>` : ''}
+            </div>
+          </div>`).join('')
+        : '<div class="empty">卖方尚未发布挂牌。</div>';
+
+      // 4. Seller Introductions
+      document.getElementById('sellerIntroList').innerHTML = intros.introductions.length
+        ? intros.introductions.map((i) => `
+          <div class="item">
+            <div class="item-head">
+              <b>${esc(i.deal_no)} · ${esc(i.name)}</b>
+              <span class="pill ${esc(i.status)}">${esc(i.status)}</span>
+            </div>
+            <div class="mono">来源: ${esc(i.match_source)} · ${i.unit_price ? `$${i.unit_price}/份 × ${i.available_units} 份` : `$${i.asking}`}</div>
+            ${i.buyer_email ? `<div style="color:#4ade80;margin-top:4px;">双方已确认 · 买家邮箱：<b>${esc(i.buyer_email)}</b></div>` : ''}
+            ${i.status === 'requested' ? `<div class="row" style="margin-top:6px;"><button class="ok" onclick="acceptIntro('${esc(i.id)}')">卖方同意并披露邮箱</button></div>` : ''}
+          </div>`).join('')
+        : '<div class="empty">暂无待确认的撮合请求。</div>';
+
+      // 5. Research cashflow queue
+      document.getElementById('cashflowVerifyList').innerHTML = allCashflows.records.length
+        ? allCashflows.records.map((r) => `
+          <div class="item">
+            <div class="item-head">
+              <b>${esc(r.listing_name)} · ${esc(r.month)} · $${(Number(r.net_cashflow_cents)/100).toLocaleString()}</b>
+              <span class="pill ${esc(r.verification_status)}">${esc(r.verification_status)}</span>
+            </div>
+            <div class="mono">证据来源: ${esc(r.source_url)}</div>
+            <div class="row" style="margin-top:6px;">
+              ${r.verification_status !== 'verified' ? `<button class="ok" onclick="verifyCf('${esc(r.id)}','verified')">核实通过 (verified)</button>` : ''}
+              ${r.verification_status === 'submitted' ? `<button class="danger" onclick="verifyCf('${esc(r.id)}','rejected')">驳回</button>` : ''}
+              ${r.verification_status === 'verified' ? `<button class="danger" onclick="verifyCf('${esc(r.id)}','revoked')">撤销核实</button>` : ''}
+            </div>
+          </div>`).join('')
+        : '<div class="empty">暂无待核实的经营现金流申报记录。</div>';
+
+      // 6. Sweep runs
+      document.getElementById('runList').innerHTML = runs.runs.length
+        ? runs.runs.map((r) => `
+          <div class="item">
+            <div class="item-head">
+              <b>${esc(r.trigger_source)}</b>
+              <span class="pill ${esc(r.status === 'completed' ? 'active' : 'failed')}">${esc(r.status)}</span>
+            </div>
+            <div class="mono">扫描规则=${r.scanned_mandates} · 扫描有效挂牌=${r.scanned_listings} · 自动过期=${r.expired_listings_count} · 完全匹配=${r.qualified_hits} · 待核实=${r.pending_hits} · 送达=${r.notifications_delivered}</div>
+          </div>`).join('')
+        : '<div class="empty">尚无巡检记录。</div>';
+
+      // 7. Channels & Notifications
+      document.getElementById('channelList').innerHTML = channels.channels.length
+        ? channels.channels.map((c) => `
+          <div class="item">
+            <div class="item-head">
+              <b>${esc(c.label)} (${esc(c.channel_type)})</b>
+              <span class="pill ${c.enabled ? 'active' : 'withdrawn'}">${c.enabled ? '已启用' : '已停用'}</span>
+            </div>
+            <div class="mono">目标: ${esc(c.target_address)} · 最近送达: ${esc(c.last_delivery_status || '尚无')}</div>
+          </div>`).join('')
+        : '<div class="empty">尚未配置离站通知渠道（点击左侧“绑定离站 Webhook 通知渠道”）。</div>';
+
+      document.getElementById('notificationList').innerHTML = notifs.notifications.length
+        ? notifs.notifications.map((n) => `
+          <div class="item">
+            <div class="item-head">
+              <b>[${esc(n.channel_type)}] ${esc(n.title)}</b>
+              <span class="pill ${esc(n.status)}">${esc(n.status)}</span>
+            </div>
+            <div>${esc(n.body)}</div>
+            <div class="mono">渠道商=${esc(n.provider_name)} · HTTP=${esc(n.last_http_status ?? '-')} · 回执ID=${esc(n.provider_message_id ?? '-')} · 尝试=${n.attempt_count}次</div>
+            ${n.status === 'delivered' ? `<div style="margin-top:5px;"><button class="secondary" onclick="markRead('${esc(n.id)}')">标记已读</button></div>` : ''}
+            <details><summary>送达流水 (${n.attempts.length})</summary><pre>${esc(JSON.stringify(n.attempts, null, 2))}</pre></details>
+          </div>`).join('')
+        : '<div class="empty">暂无通知记录（仅在有效挂牌满足全部已核实硬条件后推送）。</div>';
+
+      document.getElementById('webhookInbox').innerHTML = hookLogs.events.length
+        ? hookLogs.events.map((e) => `
+          <div class="item">
+            <div class="item-head">
+              <b>回执 ${esc(e.receipt_id)}</b>
+              <span class="pill ${e.signature_valid ? 'delivered' : 'failed'}">HMAC签名: ${e.signature_valid ? '校验通过' : '失败'}</span>
+            </div>
+            <div class="mono">接收时间: ${esc(e.received_at)}</div>
+            <details open><summary>实收 JSON 载荷</summary><pre>${esc(JSON.stringify(e.payload, null, 2))}</pre></details>
+          </div>`).join('')
+        : '<div class="empty">离线接收端尚未收到推送（当卖方现金流核实通过、满足硬条件时将自动送达）。</div>';
+    }
+
+    document.getElementById('mandateForm').onsubmit = async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const kind = fd.get('kind');
+      const body = {
+        title: fd.get('title'),
+        raw_query: fd.get('raw_query'),
+        kind,
+        right_types: kind === 'unit' ? [fd.get('right_type')] : ['whole_business'],
+        sector: fd.get('sector'),
+        region: fd.get('region'),
+        school: fd.get('school'),
+        require_school: fd.get('require_school') === 'true',
+        currency: 'USD',
+        cashflow_required: Number(fd.get('cashflow_months')) > 0,
+        cashflow_months: Number(fd.get('cashflow_months')) || null,
+        cashflow_factor: Number(fd.get('cashflow_factor')) || null,
+      };
+      if (kind === 'unit') {
+        body.max_unit_price = Number(fd.get('price_cap'));
+        body.min_available_units = Number(fd.get('min_available_units')) || null;
+      } else {
+        body.max_price = Number(fd.get('price_cap'));
+      }
+      try {
+        await api('/api/v2/matching/mandates', { method: 'POST', role: 'buyer', body });
+        toast('已创建 Agent 自动撮合规则并完成首轮扫描');
+        await refreshAll();
+      } catch (err) { toast('失败：' + err.message); }
+    };
+
+    document.getElementById('btnBindWebhook').onclick = async () => {
+      try {
+        await api('/api/v2/notifications/channels', {
+          method: 'POST',
+          role: 'buyer',
+          body: {
+            channel_type: 'webhook',
+            label: '买家离线设备 Webhook（Demo 接收端）',
+            url: state.webhookUrl,
+            signing_secret: 'demo_webhook_signing_secret_2026',
+          },
+        });
+        toast('已绑定离站 Webhook 通知渠道');
+        await refreshAll();
+      } catch (err) { toast('失败：' + err.message); }
+    };
+
+    document.getElementById('listingForm').onsubmit = async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const kind = fd.get('kind');
+      const body = {
+        workspace_key: 'demo-' + Date.now(),
+        kind,
+        right_type: kind === 'unit' ? fd.get('right_type') : 'whole_business',
+        domain: fd.get('domain') || null,
+        name: fd.get('name'),
+        sector: fd.get('sector'),
+        description: fd.get('description'),
+        mrr: Number(fd.get('mrr')),
+        margin: Number(fd.get('margin')),
+        currency: 'USD',
+      };
+      if (kind === 'unit') {
+        body.available_units = Number(fd.get('available_units'));
+        body.unit_price = Number(fd.get('price'));
+        body.expires_at = fd.get('expires_at');
+        body.seller_authorized = true;
+      } else {
+        body.asking = Number(fd.get('price'));
+      }
+      try {
+        await api('/api/rounds/sales/publish', { method: 'POST', role: 'seller', body });
+        toast('挂牌已发布并自动触发增量撮合');
+        await refreshAll();
+      } catch (err) { toast('失败：' + err.message); }
+    };
+
+    window.submitSampleCashflow = async (listingId, meet3x) => {
+      const months = meet3x
+        ? [
+            { month: '2026-08', net_cashflow_cents: 100000, source_url: 'https://records.loka.test/demo/2026-08' },
+            { month: '2026-09', net_cashflow_cents: 300000, source_url: 'https://records.loka.test/demo/2026-09' },
+            { month: '2026-10', net_cashflow_cents: 900000, source_url: 'https://records.loka.test/demo/2026-10' },
+          ]
+        : [
+            { month: '2026-08', net_cashflow_cents: 100000, source_url: 'https://records.loka.test/demo/2026-08' },
+            { month: '2026-09', net_cashflow_cents: 200000, source_url: 'https://records.loka.test/demo/2026-09' },
+            { month: '2026-10', net_cashflow_cents: 400000, source_url: 'https://records.loka.test/demo/2026-10' },
+          ];
+      try {
+        await api(`/api/v2/listings/${listingId}/cashflow`, { method: 'POST', role: 'seller', body: { months } });
+        toast('已提交 3 个自然月经营净现金流（状态为待核实，请切换到研究核实员审核）');
+        await refreshAll();
+      } catch (err) { toast('失败：' + err.message); }
+    };
+
+    window.verifyCf = async (recordId, decision) => {
+      try {
+        await api(`/api/v2/cashflow/${recordId}/verify`, {
+          method: 'POST',
+          role: 'research',
+          body: { decision, rationale: 'Demo research operator decision: ' + decision },
+        });
+        toast(`经营现金流记录已标记为 ${decision}，已自动触发撮合更新`);
+        await refreshAll();
+      } catch (err) { toast('失败：' + err.message); }
+    };
+
+    window.promoteHit = async (hitId) => {
+      try {
+        const res = await api(`/api/v2/matching/hits/${hitId}/promote`, {
+          method: 'POST',
+          role: 'buyer',
+          body: { consent: true },
+        });
+        toast(`买家已确认！生成统一交易号 ${res.deal_no}，等待卖方同意`);
+        await refreshAll();
+      } catch (err) { toast('失败：' + err.message); }
+    };
+
+    window.acceptIntro = async (matchId) => {
+      try {
+        await api(`/api/rounds/introductions/${matchId}/accept`, {
+          method: 'POST',
+          role: 'seller',
+          body: { consent: true, email: state.accounts.seller.email },
+        });
+        toast('卖方已同意！双方确认达成，联系方式已互见');
+        await refreshAll();
+      } catch (err) { toast('失败：' + err.message); }
+    };
+
+    window.withdrawListing = async (listingId) => {
+      try {
+        await api(`/api/rounds/sales/${listingId}/withdraw`, { method: 'POST', role: 'seller', body: {} });
+        toast('挂牌已撤回，状态历史与旧命中已同步更新');
+        await refreshAll();
+      } catch (err) { toast('失败：' + err.message); }
+    };
+
+    window.viewHistory = async (listingId) => {
+      try {
+        const h = await api(`/api/v2/listings/${listingId}/history`, { role: 'seller' });
+        alert(JSON.stringify(h, null, 2));
+      } catch (err) { toast('失败：' + err.message); }
+    };
+
+    window.markRead = async (notifId) => {
+      try {
+        await api(`/api/v2/notifications/${notifId}/read`, { method: 'POST', role: 'buyer', body: {} });
+        toast('通知已标记已读');
+        await refreshAll();
+      } catch (err) { toast('失败：' + err.message); }
+    };
+
+    document.getElementById('btnRefresh').onclick = () => refreshAll().then(() => toast('已刷新最新状态'));
+    document.getElementById('btnSweep').onclick = async () => {
+      try {
+        const res = await api('/api/v2/matching/sweep', { method: 'POST', role: 'research', body: { trigger_source: 'manual' } });
+        toast(`巡检完成：完全匹配 ${res.run.qualified_hits}，待核实 ${res.run.pending_hits}，送达 ${res.run.notifications_delivered}`);
+        await refreshAll();
+      } catch (err) { toast('失败：' + err.message); }
+    };
+    document.getElementById('btnReset').onclick = async () => {
+      if (!confirm('确认重置隔离 Demo 数据库？仅影响本地 demo 测试库，不影响正式站。')) return;
+      await api('/demo/reset', { method: 'POST', role: null, body: {} });
+      toast('隔离 Demo 数据已重置');
+      await bootstrap();
+    };
+
+    state.activeRole = 'all';
+    applyRoleFilter();
+    bootstrap().catch((e) => toast('初始化失败：' + e.message));
+  </script>
+</body>
+</html>

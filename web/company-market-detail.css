@@ -1,0 +1,162 @@
+/* A shared instrument header for Exchange company views. */
+body:has(.company-detail){background:#fff}
+main#app:has(.company-detail){max-width:1336px;padding:20px clamp(16px,3.5vw,60px) 76px}
+.company-detail .company-heading{margin:16px 0 10px;padding:0;border:0;background:none}
+.company-detail .project-identity{align-items:center;gap:14px}
+.company-detail .company-heading .project-logo{width:50px;height:50px;border-radius:12px}
+.company-detail .project-identity>div{display:flex;align-items:baseline;flex-wrap:wrap;gap:0 10px}
+.company-detail .project-identity h1{order:-1;width:auto;font-size:32px;line-height:1.2;letter-spacing:-.035em}
+.company-detail .project-identity small{font-size:12px;line-height:1.5}
+.company-detail .project-identity p{width:100%;font-size:12px;line-height:1.6}
+.company-detail .founder-faces img{width:19px;height:19px}
+.company-detail .official-action a{background:transparent;font-size:13px;padding:8px 0;text-decoration:underline;text-decoration-color:#c9cdd3;text-underline-offset:4px}
+.company-detail .company-toolbar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px 24px;padding:3px 0 10px}
+.company-detail .company-toolbar company-contact{margin:0;padding:0;border:0;color:#555e69;font-size:13px}
+.company-toolbar company-contact button{padding:3px 8px;min-height:32px;font-size:12px}
+.company-detail .company-toolbar .project-tools{border:0;margin:0;padding:0}
+.company-toolbar .project-commands{gap:5px}
+.company-toolbar .project-commands button{padding:6px 11px;min-height:36px;font-size:13px}
+.company-detail .quote-strip{grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:20px;padding:16px 0;margin:0;border-top:1px solid #e8eaec}
+.company-detail .project-pane>.quote-strip{border-top:0;border-bottom:1px solid #e8eaec;margin-bottom:18px;padding:4px 0 20px;align-items:start}
+.company-detail .quote-strip[hidden]{display:none}
+.company-detail .quote-strip>div{min-width:0;background:transparent;border:0;border-radius:0;margin:0;padding:0;text-align:left}
+.company-detail .quote-strip b{font-size:19px;font-weight:600;letter-spacing:-.02em;line-height:1.4}
+.company-detail .quote-strip .main-quote{font-size:26px;letter-spacing:-.04em}
+.company-detail .quote-strip span,.company-detail .quote-strip small,.company-detail .quote-strip a{font-size:12px}
+#app .company-detail .overview-valuation .x-pricing{padding:0;margin:0}
+#app .company-detail .overview-valuation h2{margin:0;font:400 12px/1.6 "Loka Plex",Arial,sans-serif;color:var(--muted,#536072)}
+.company-detail .project-sections{margin:0 0 16px;gap:clamp(14px,2.2vw,30px);border-block:1px solid #ebecef}
+.company-detail .project-sections button{padding:11px 0;background:transparent;font-size:14px;color:#626871}
+.company-detail .project-sections button[aria-selected=true]{box-shadow:inset 0 -2px #171b20;color:#171b20}
+.company-detail .mrr-trend{margin:0 0 24px;border-top:0}
+.company-detail .project-pane>p:has(a[href="#valuations"]){font-size:13px}
+.company-detail .project-pane .loka-pricing{border-radius:0;padding:11px 0;margin:0;border-width:1px 0 0}
+@media(max-width:740px){
+ main#app:has(.company-detail){padding:12px 14px 70px}
+ .company-detail .company-heading{margin:10px 0 6px;gap:8px}
+ .company-detail .project-identity{flex:1;gap:9px}
+ .company-detail .project-identity h1{font-size:25px}
+ .company-detail .company-heading .project-logo{width:38px;height:38px;border-radius:9px}
+ .company-detail .official-action a{padding:0;font-size:12px;min-height:36px}
+ .company-detail .company-toolbar{gap:4px;padding-bottom:6px}
+ .company-detail .quote-strip{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px;padding:12px 0}
+ .company-detail .quote-strip>div:first-child{grid-column:auto}
+ .company-detail .quote-strip>.overview-valuation:first-child{grid-column:1/-1}
+ .company-detail .project-sections{gap:12px;margin-bottom:10px;justify-content:space-between}
+ .company-detail .project-sections button{font-size:12px}
+}
+.public-operating-facts { margin:0; padding:0 18px; }
+.public-operating-facts>div { display:flex; justify-content:space-between; align-items:baseline; gap:14px; padding:14px 0; border-top:1px solid var(--line,#e2e6ea); }
+.public-operating-facts dd { margin:0; text-align:right; font-variant-numeric:tabular-nums; }
+.public-operating-facts small { display:block; font-size:12px; color:#5d6874; }
+
+
+.loka-disclosures{padding:22px 0 16px;color:#181a20;background:white;font-variant-numeric:tabular-nums}
+.loka-disclosures .ld-heading{display:flex;align-items:baseline;justify-content:space-between;gap:16px}
+.loka-disclosures .ld-heading h2{margin:0;font-size:18px;font-weight:650;letter-spacing:-.025em}
+.loka-disclosures time,.loka-disclosures dt{color:#626b78;font-size:13px}
+.loka-disclosures .ld-current dl{display:flex;flex-wrap:wrap;gap:18px 0;margin:20px 0 0;padding:0}
+.loka-disclosures .ld-current dl>div{padding:0 32px;border-left:1px solid #e7e9ed}
+.loka-disclosures .ld-current dl>div:first-child{padding-left:0;border:0}
+.loka-disclosures dd{margin:4px 0 0;line-height:1.15}
+.loka-disclosures .ld-current dd{font-size:26px;font-weight:600;letter-spacing:-.045em}
+.loka-disclosures .ld-current dl>div:first-child dd{font-size:34px}
+.loka-disclosures .ld-history{margin-top:18px;border-top:1px solid #e7e9ed}
+.loka-disclosures .ld-history summary{cursor:pointer;list-style:none;padding:12px 0 2px;color:#515966;font-size:13px;font-weight:550}
+.loka-disclosures summary::-webkit-details-marker{display:none}
+.loka-disclosures summary span{margin-left:4px;color:#697381}
+.loka-disclosures summary:after{content:'';float:right;width:7px;height:7px;margin:4px 4px 0;border:solid currentColor;border-width:0 1px 1px 0;transform:rotate(45deg)}
+.loka-disclosures details[open]>summary:after{transform:rotate(225deg)}
+.loka-disclosures .ld-period{display:grid;grid-template-columns:95px 1fr;align-items:baseline;padding:10px 0;border-bottom:1px solid #f0f1f3}
+.loka-disclosures .ld-period dl{display:flex;flex-wrap:wrap;gap:12px 28px;margin:0}
+.loka-disclosures .ld-period dd{font-size:16px;font-weight:600}
+@media(max-width:600px){.loka-disclosures .ld-current dl>div{padding:0 12px}.loka-disclosures .ld-current dd{font-size:21px}.loka-disclosures .ld-current dl>div:first-child dd{font-size:26px}.loka-disclosures .ld-period{grid-template-columns:80px 1fr}}
+#app .pg-overview{padding:8px 0 12px}
+#app .pg-stats{display:grid;grid-template-columns:1.4fr 1fr 1fr;gap:16px;margin:0;padding:14px 0 22px;border-bottom:1px solid #e7eaee}
+#app .pg-stats dt,.pg-overview small,.pg-overview time{font-size:13px;color:#616b78;font-weight:400}
+#app .pg-stats dd{font-size:24px;margin:6px 0;font-weight:600;letter-spacing:-.035em}
+#app .pg-stats>div:first-child dd{font-size:34px}
+#app .pg-history{padding:20px 0 0;margin:0}
+#app .pg-history h2{font-size:17px;margin:0;font-weight:650}
+#app .pg-history h2 small{margin-left:5px}
+.pg-plot{height:175px;display:flex;align-items:stretch;justify-content:space-around;border-bottom:1px solid #c8ced5;background:repeating-linear-gradient(to top,transparent 0 43px,#eef0f3 43px 44px);margin:16px 0 36px}
+.pg-col{width:38%;position:relative;display:flex;align-items:flex-end;justify-content:center}
+.pg-stick{position:relative;width:min(34%,76px);background:#c1cbd1;border-radius:3px 3px 0 0}
+.pg-col:last-child .pg-stick{background:#536c76}
+.pg-stick b{position:absolute;bottom:100%;left:50%;transform:translateX(-50%);white-space:nowrap;padding-bottom:3px;font-size:15px}
+.pg-col time{position:absolute;top:100%;padding-top:5px}
+.pg-previous{display:flex;gap:16px;align-items:baseline;font-size:13px;color:#586270}.pg-previous b{color:#242a30}
+@media(max-width:600px){#app .pg-stats{grid-template-columns:1fr 1fr;gap:16px}#app .pg-stats>div:first-child{grid-column:1/-1}#app .pg-stats dd{font-size:21px}.pg-plot{height:140px}}
+
+/* Exchange company profiles */
+body:has(.company-detail) :is(.xt-dock,.xt-nav){display:none!important}
+#app .lx-profile{color:#191d24;overflow-wrap:anywhere}
+#app .lx-profile .company-heading{display:block;margin:30px 0 34px}
+#app .lx-profile .project-identity{align-items:flex-start;gap:20px}
+#app .lx-profile .project-identity>div{min-width:0;display:flex;align-items:center;gap:7px 15px}
+#app .lx-profile .project-identity h1{font-size:36px;line-height:1.2;margin:0}
+#app .lx-profile .project-identity .project-logo{width:64px;height:64px;border-radius:16px;flex-shrink:0}
+#app .lx-profile .background-copy{width:100%;margin:0;max-width:770px;font-size:16px;color:#555f70;line-height:1.55}
+#app .lx-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(290px,29%);gap:clamp(26px,5vw,72px)}
+#app .lx-grid>*{min-width:0}
+#app .lx-grid h2{margin:0 0 17px;font-size:20px;line-height:1.35;letter-spacing:-.025em}
+#app .lx-grid .project-sections{margin:0 0 26px;display:flex;gap:26px;overflow:visible}
+#app .lx-grid .project-sections button{padding:9px 0 13px;font-size:15px;white-space:nowrap}
+#app .lx-grid .project-pane{padding:0;margin:0}
+#app .lx-grid [hidden]{display:none!important}
+#app .lx-grid .lx-values:empty{display:none}
+#app .lx-grid .lx-values{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(175px,100%),1fr));gap:24px 14px;margin:30px 0}
+#app .lx-grid .lx-values :is(.overview-valuation,.x-pricing){margin:0;padding:0;border:0;display:block;background:transparent;min-width:0}
+#app .lx-grid .lx-values :is(dt,h2){font-size:14px;color:#626e80;line-height:1.4;margin:0;font-weight:500;letter-spacing:0}
+#app .lx-grid .lx-values :is(dd,.xp-value){display:block;font-size:clamp(21px,1.85vw,28px);line-height:1.3;font-weight:600;color:#14181f;margin:6px 0;letter-spacing:-.035em;font-variant-numeric:tabular-nums}
+#app .lx-grid .lx-values :is(time,.xp-meta){color:#697587;font-size:13px;margin:0;line-height:1.4}
+#app .lx-note{border-top:1px solid #e6e9ed;padding:26px 0 22px;margin-top:28px}
+#app .lx-note p{font-size:16px;line-height:1.7;color:#404b5c;max-width:72ch;margin:0 0 10px}
+#app .lx-note a{font-size:14px;color:#536174;text-decoration:underline}
+#app .lx-side>section:first-child{background:#f7f8fa;border-radius:16px;padding:24px}
+#app .lx-side dl,#app .lx-side dd{display:block;margin:0;padding:0;border:none}
+#app .lx-side dt,#app .lx-side h3{font-size:13px;font-weight:500;color:#627083;margin:16px 0 4px}
+#app .lx-side dd{font-size:15px;font-weight:500;line-height:1.55}
+#app .lx-side h3{border-top:1px solid #dfe4e9;padding-top:16px}
+#app .lx-side .company-toolbar,#app .lx-side company-contact{display:block!important;border:0;margin:0;padding:0;font-size:15px;line-height:1.6;min-width:0}
+#app .lx-side company-contact button{display:block;margin:7px 0!important;font-size:13px;padding:4px 10px;border:1px solid #d8dfe6;border-radius:6px;background:white;color:#252b34;min-height:30px}
+#app .lx-side a{color:#262e3b;font-weight:500}
+#app .lx-side .exchange-twin-actions{display:block;margin:18px 0 0}
+#app .lx-side .exchange-twin-actions a.xt-ask{width:100%;background:#171b22;color:white;justify-content:center;min-height:44px;border-radius:10px;font-size:15px;box-sizing:border-box}
+#app .lx-side .official-action{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:14px 0 0;padding:0}
+#app .lx-side .official-action a{padding:0;background:none;border:0;font-size:14px}
+#app .lx-related{padding:28px 2px}
+#app .lx-related a{display:flex;align-items:flex-start;gap:12px;padding:14px 0;border-top:1px solid #e6e9ed;font-size:15px}
+#app .lx-related .project-logo{width:34px;height:34px;flex-shrink:0}
+#app .lx-related small{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;color:#657183;line-height:1.5;font-size:13px;font-weight:400;margin-top:3px}
+#app .lx-related a:hover b{text-decoration:underline}
+@media(max-width:800px){
+ #app .lx-grid{display:flex;flex-direction:column;gap:12px}
+ #app .lx-side{display:contents}
+ #app .lx-side>section:first-child{order:-1;padding:16px}
+ #app .lx-side>section:first-child h2{display:none}
+ #app .lx-side dl{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;align-items:baseline}
+ #app .lx-side dt{margin:0}
+ #app .lx-side h3{margin-top:10px;padding-top:10px}
+ #app .lx-side .exchange-twin-actions{margin-top:10px}
+ #app .lx-side .official-action{margin-top:10px}
+ #app .lx-profile .company-heading{margin:18px 0 20px}
+ #app .lx-profile .project-identity{display:grid;grid-template-columns:44px 1fr;gap:8px 12px;align-items:center}
+ #app .lx-profile .project-identity>div{display:contents}
+ #app .lx-profile .project-identity .project-logo{width:44px;height:44px;border-radius:11px;grid-row:1;grid-column:1}
+ #app .lx-profile .project-identity h1{grid-column:2;grid-row:1;font-size:26px}
+ #app .lx-profile .project-identity small{display:none}
+ #app .lx-profile .background-copy{grid-column:1/-1;font-size:15px}
+ #app .lx-grid .project-sections{gap:0;justify-content:space-between;margin-bottom:16px}
+ #app .lx-grid .project-sections button{font-size:clamp(12px,3.5vw,15px)}
+ #app .lx-grid .lx-values{margin:18px 0;grid-template-columns:1fr 1fr}
+ #app .lx-grid .lx-values>div:first-child{grid-column:1/-1}
+}
+#app .lx-related a,#app .lx-related a *{text-decoration:none}
+#app .lx-profile .background-copy{flex-basis:100%}
+@media(min-width:801px){
+ #app .lx-profile .project-identity>div{display:grid;grid-template-columns:auto 1fr;justify-items:start;column-gap:14px}
+ #app .lx-profile .project-identity h1{grid-row:1;grid-column:1}
+ #app .lx-profile .project-identity small{grid-row:1;grid-column:2}
+ #app .lx-profile .project-identity .background-copy{grid-column:1/-1}
+}

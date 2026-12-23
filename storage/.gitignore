@@ -1,0 +1,7 @@
+node_modules/
+.drill-artifacts/
+*.dump
+*.sql.bak
+.env
+.env.*
+.neon

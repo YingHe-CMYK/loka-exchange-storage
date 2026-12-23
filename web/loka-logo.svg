@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 214 64" role="img" aria-label="Loka">
+  <rect width="64" height="64" rx="15" fill="#103C36"/>
+  <path d="M14 15h10v28h28l-8 9H14z" fill="#F1FFF8"/>
+  <path d="M30 15h10v12h13l-8 10H30z" fill="#80E4C3"/>
+<g fill="#103C36"><path d="M81 16h8v26h17v7H81z"/><path fill-rule="evenodd" d="M124 15c10 0 17 7 17 17.5S134 50 124 50s-17-7-17-17.5S114 15 124 15zm0 7c-5.5 0-9 4.3-9 10.5S118.5 43 124 43s9-4.3 9-10.5S129.5 22 124 22z"/><path d="M146 16h8v14l13-14h10l-15 16 16 17h-11l-13-14v14h-8z"/><path fill-rule="evenodd" d="M177 49l14-33h8l14 33h-9l-2.5-6.5h-14L185 49zm13-13h9l-4.5-12z"/></g></svg>

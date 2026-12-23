@@ -1,0 +1,106 @@
+company-contact .contact-action {
+  display:grid; justify-items:start; gap:8px; margin-top:16px;
+}
+company-contact button.contact-twin {
+  display:inline-flex; align-items:center; gap:10px; width:auto; min-height:44px;
+  padding:5px 15px 5px 7px; border:1px solid #d3d3d3; border-radius:24px;
+  background:#f8f8f8; color:#3f3f3f; font:inherit; font-size:15px;
+  font-weight:650; line-height:1.4; cursor:pointer; transition:background .16s,border-color .16s;
+}
+.contact-twin .contact-orb {
+  position:relative; width:30px; height:30px; border-radius:50%;
+  background:radial-gradient(circle at 32% 22%,#fff 3%,#f2f2f2 22%,#c8c8c8 61%,#8d8d8d 84%,#e7e7e7);
+  box-shadow:inset 0 0 0 1px #5353531f;
+}
+.contact-orb::before,.contact-orb::after {
+  content:""; position:absolute; top:13px; left:10px; width:2.5px; height:5px;
+  border-radius:4px; background:#545454;
+}
+.contact-orb::after {left:17px}
+.contact-twin .contact-arrow {margin-left:5px;font-size:18px;font-weight:400}
+company-contact button.contact-twin:hover {background:#efefef;border-color:#a6a6a6}
+company-contact button.contact-twin:active {background:#e6e6e6}
+company-contact button.contact-twin:focus-visible {outline:2px solid #575757;outline-offset:3px}
+company-contact .contact-action p {margin:0;color:#626262;font:inherit;font-size:13px;line-height:1.55}
+.project-tools{margin:8px 0 22px;color:#333333}
+.project-commands{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.project-commands button,.project-answer button{font:600 14px/1.3 system-ui;border-radius:8px;border:1px solid #dadada;background:white;color:#424242;padding:12px 16px;cursor:pointer;min-height:44px}
+.project-commands button.ask{background:#3f3f3f;color:white;border-color:#3f3f3f}
+.project-commands button.mail{background:#f5f5f5}
+.project-commands button span{display:inline-block;margin-right:6px}
+.project-commands button:hover{box-shadow:0 2px 7px #3535351a}
+.project-tools button:focus-visible{outline:2px solid #656565;outline-offset:3px}
+.project-tools button:disabled{opacity:.55}
+.project-answer{margin-top:12px;padding:18px;border:1px solid #e3e3e3;border-radius:14px;background:#fcfcfc}
+.project-answer form{display:flex;gap:8px}.project-answer input{flex:1;min-width:0;padding:10px;border:1px solid #d6d6d6;border-radius:8px;font:inherit}
+.project-answer p{margin:14px 0;font-size:14px}.project-answer b{margin-right:12px}.project-tools a{color:#4f4f4f}.project-tools [role=status]:not(:empty){margin-top:10px}
+
+.project-commands button.ask{background:#202020;border-color:#202020}.project-commands button.ask:hover{background:#393939}.project-commands button.add{border-color:transparent;background:transparent}.project-commands button.add:hover{background:#f4f4f4}.actions :is([data-analysis-mail],[data-analysis-report]){background:white;color:#252525;border:1px solid #d4d4d4}.actions :is([data-analysis-mail],[data-analysis-report]):focus-visible{outline:2px solid #333;outline-offset:2px}
+@media(max-width:440px){.project-commands{gap:4px}.project-commands button{padding-inline:9px;font-size:13px}.project-commands button span{margin-right:2px}}
+
+dialog.outreach-window {
+  box-sizing:border-box; width:min(590px, calc(100vw - 28px)); max-height:90vh; max-height:90dvh;
+  margin:auto; padding:0; overflow:auto; border:1px solid #dbdee0; border-radius:16px;
+  background:#fff; color:#191c20; box-shadow:0 22px 80px #10141926;
+  font:15px/1.55 Inter,system-ui,-apple-system,sans-serif;
+}
+.outreach-window::backdrop { background:#15191f56 }
+.outreach-window .outreach-head, .outreach-window .outreach-foot {
+  box-sizing:border-box; display:flex; align-items:center; justify-content:space-between;
+  gap:12px; width:100%; margin:0; padding:16px 24px; background:#fff; color:inherit;
+}
+.outreach-window .outreach-head { position:static; border:0; border-bottom:1px solid #e4e6e8; }
+.outreach-window .outreach-foot { position:sticky; bottom:0; border:0; border-top:1px solid #e4e6e8; flex-wrap:wrap; z-index:1 }
+.outreach-window .outreach-foot:empty { display:none }
+.outreach-window h2 { font-size:22px; letter-spacing:-.035em; line-height:1.2; margin:2px 0 0 }
+.outreach-window h3 { font-size:16px; margin:10px 0 5px }
+.outreach-window small,.outreach-window .outreach-muted { font-size:13px; color:#59616b }
+.outreach-window .outreach-panel { display:block; padding:18px 24px; margin:0; min-height:65px; min-width:0; overflow-wrap:anywhere }
+.outreach-window .outreach-context { border-inline-start:2px solid #3a414a; padding-inline-start:12px; margin-bottom:15px }
+.outreach-window .outreach-context p { margin:1px 0 3px; font-weight:550 }
+.outreach-window a { color:#374251; font-size:13px; text-decoration:underline; text-underline-offset:3px }
+.outreach-window .outreach-addresses { display:grid; grid-template-columns:auto 1fr; gap:4px 16px; margin:0 0 16px; font-size:14px }
+.outreach-window dt { color:#59616b }
+.outreach-window dd { margin:0; font-variant-numeric:tabular-nums }
+.outreach-window .outreach-field { display:block; margin:12px 0; color:#424850; font-weight:550; font-size:13px; text-align:left }
+.outreach-window .outreach-field :is(input,textarea) {
+  box-sizing:border-box; display:block; width:100%; margin:4px 0 0; padding:10px 12px;
+  border:1px solid #cdd1d5; border-radius:8px; color:#171a1e; background:white; font-family:inherit; font-size:15px; font-weight:400; line-height:1.55;
+}
+.outreach-window .outreach-field textarea { resize:vertical; min-height:100px }
+.outreach-window button {
+  width:auto; min-height:44px; margin:0; padding:8px 15px; border:1px solid #cfd3d7; border-radius:8px;
+  background:#fff; color:#262b30; font:600 14px/1.4 system-ui; cursor:pointer;
+}
+.outreach-window .outreach-close { min-width:44px; padding:4px; border-color:transparent; font-size:24px; font-weight:400 }
+.outreach-window button:hover { background:#f4f5f6 }
+.outreach-window .outreach-primary { background:#20242a; border-color:#20242a; color:white }
+.outreach-window .outreach-primary:hover { background:#3b4148 }
+.outreach-window button:disabled { opacity:.55; cursor:default }
+.outreach-window :is(button,input,textarea,a,summary):focus-visible { outline:2px solid #52677e; outline-offset:2px }
+.outreach-window details { margin:12px 0 0; border-top:1px solid #e1e4e7; padding:6px 0 }
+.outreach-window summary { cursor:pointer; min-height:44px; padding:10px 0; box-sizing:border-box; font-size:14px; font-weight:550 }
+.outreach-window .outreach-proof { background:#f5f6f7; border-radius:8px; padding:11px 13px; margin:0 0 14px }
+.outreach-window .outreach-proof p { margin:0; color:#555e66; font-size:13px }
+.outreach-window .outreach-letter { white-space:pre-wrap; font-size:15px; margin:10px 0 15px }
+.outreach-window .outreach-reference { display:block; margin:8px 0; word-break:break-word }
+.outreach-window .outreach-status { padding:0 24px 12px; margin:0; font-size:14px; color:#414951 }
+.outreach-window .outreach-status:empty { display:none }
+.outreach-window .outreach-item { margin:0 0 15px; padding-bottom:12px; border-bottom:1px solid #e1e4e7 }
+@media(max-width:540px) {
+  .outreach-window .outreach-head,.outreach-window .outreach-foot { padding:12px 16px }
+  .outreach-window .outreach-panel { padding:16px }
+  .outreach-window .outreach-field :is(input,textarea) { font-size:16px }
+  .outreach-window .outreach-foot .outreach-primary { flex:1 }
+}
+.exchangeWork button.renewalContact{display:inline-block;max-width:100%;min-height:30px;margin:2px 0;padding:3px 7px;text-align:left;border:1px solid #d6dade;border-radius:5px;background:#fff;color:#2b3135;font:inherit;font-size:12px;font-weight:550;line-height:1.45;vertical-align:baseline}
+.exchangeWork button.renewalContact:hover,.exchangeWork button.renewalContact:focus-visible{background:#f3f4f5;border-color:#8d969d}
+.outreach-window .gmail-connect,.outreach-window .gmail-thread {
+  border:1px solid #d9dde0; border-radius:10px; padding:14px 16px; margin:0 0 16px;
+}
+.outreach-window .gmail-connect h3,.outreach-window .gmail-thread h3 { margin:0 0 4px }
+.outreach-window .gmail-connect p,.outreach-window .gmail-thread p:not(.outreach-letter) { margin:5px 0 10px; font-size:14px; }
+.outreach-window .gmail-setup-links,.outreach-window .gmail-thread-actions { display:flex; align-items:center; flex-wrap:wrap; gap:8px 14px; }
+.outreach-window .gmail-connect .gmail-authorize { display:inline-block; margin:6px 0; padding:9px 15px; background:#20242a; border-radius:8px; color:white; font-weight:650; text-decoration:none; }
+.outreach-window .gmail-thread article { margin-block:12px; border-inline-start:2px solid #c3ccd5; padding:2px 0 4px 12px; }
+.outreach-window .gmail-thread article p { max-height:35vh; overflow:auto; }
