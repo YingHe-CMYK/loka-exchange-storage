@@ -1,0 +1,13 @@
+{
+  "name": "loka-a2a-exchange-frontend",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Loka Agent-to-Agent (A2A) Privacy Exchange & Institutional Debt Desk Frontend UI",
+  "scripts": {
+    "dev": "node dev-server.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}
