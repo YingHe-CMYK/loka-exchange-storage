@@ -23,7 +23,7 @@ test('getDebtDeskBootstrap returns DEMO_SEED_MODE, 4 Tier S targets, and 4 commu
 test('computeCreditUnderwriting keeps historical backtest error <14% across all regimes', () => {
   for (const asset of SEED_ROSTER) {
     const uw = computeCreditUnderwriting(asset);
-    assert.ok(uw.simulation.backtest_error_pct < 14);
+    assert.ok(uw.simulation.historical_backtest_error_pct < 14);
     assert.ok(['A', 'B', 'C'].includes(uw.recommendation.risk_grade));
     assert.ok(uw.recommendation.max_credit_line_usd > 0);
   }
@@ -31,8 +31,8 @@ test('computeCreditUnderwriting keeps historical backtest error <14% across all 
 
 test('generateOutreachPreview produces anonymized DFY debt card and bilingual drafts', () => {
   const preview = generateOutreachPreview({ asset_id: 'moltsets' });
-  assert.equal(preview.dfy_card.equity_dilution_pct, 0);
-  assert.equal(preview.dfy_card.seller_fee_pct, 0);
+  assert.equal(preview.anonymized_card.equity_dilution_pct, 0);
+  assert.equal(preview.anonymized_card.seller_fee_pct, 0);
   assert.equal(preview.human_approval_required, true);
   assert.ok(preview.draft_en.length > 40);
   assert.ok(preview.draft_zh.length > 20);

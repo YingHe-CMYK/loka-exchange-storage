@@ -7,7 +7,7 @@ test('serializeMatchReport strictly masks company, founder, email, and LinkedIn 
     id: 'tm_test_01',
     gist_id: 'gist_01',
     candidate_domain: 'pingo.ai',
-    candidate_company: 'Pingo',
+    candidate_company_name: 'Pingo',
     candidate_founder: 'Michael Xing',
     candidate_email: 'founders@mypingoai.com',
     candidate_linkedin: 'https://linkedin.com/in/pingo',
@@ -33,5 +33,8 @@ test('serializeMatchReport strictly masks company, founder, email, and LinkedIn 
 
   const unlocked = serializeMatchReport({ ...baseRow, status: 'mutual_unlocked' }, []);
   assert.equal(unlocked.unlocked_identity.company_name, 'Pingo');
-  assert.equal(unlocked.unlocked_identity.email, 'founders@mypingoai.com');
+  assert.equal(unlocked.unlocked_identity.founder_name, 'Michael Xing');
+  assert.equal(unlocked.unlocked_identity.has_direct_email, true);
+  assert.equal(unlocked.unlocked_identity.masked_email, 'fo***@mypingoai.com');
+  assert.equal(unlocked.unlocked_identity.linkedin_url, 'https://linkedin.com/in/pingo');
 });
