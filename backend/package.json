@@ -1,0 +1,14 @@
+{
+  "name": "loka-a2a-exchange-backend",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Loka A2A Privacy Exchange & Cashflow Credit Backend APIs and PostgreSQL Migrations",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}
