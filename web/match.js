@@ -572,6 +572,12 @@ function createInitialV16State(overrides = {}) {
     mcpAutoCircuit: !0,
     mcpCopied: !1,
     mcpSandboxOutput: null,
+    // V17 Twin AI Command Bar & Copilot state
+    homeAiDraft: "",
+    homeAiResult: null,
+    // { title, summary, items: [...], execPlan: [...] }
+    dockAiDraft: "",
+    dockAiAnswer: "",
     ...overrides
   };
 }
@@ -649,6 +655,176 @@ const loka = createLokaMcpClient({
 const quote = await loka.call('quote_pricing', { market: 'cashflow', assetId: 'pingo.ai', side: 'Buy', amountUsd: 5000 });
 const gpu   = await loka.call('simulate_compute_structure', { assetId: 'phala-b300-fleet', mode: 'profit_share', residualPct: 50 });`;
 }
+function computeAiAssetSignal(item, isZh = !0, stressRatio = 1, residualPct = 50) {
+  if (item.gpu) {
+    let covRatio = item.facilityUsd > 0 ? item.equipmentValueUsd / item.facilityUsd : 1.2, isVerified = item.listingTier === "verified", proj = computeGpuLoanProjection(item, 1e4, item.defaultMode || "profit_share", residualPct), score2 = clamp(
+      Math.round(80 + (isVerified ? 9 : 2) + Math.min(5, covRatio * 2.5) + (item.aprHigh >= 20 ? 3 : 1)),
+      76,
+      97
+    ), badge2 = isVerified ? isZh ? `AI ${score2} \xB7 \u5B9E\u76D8\u4F18\u5148` : `AI ${score2} \xB7 Verified Top` : isZh ? `AI ${score2} \xB7 \u57FA\u51C6\u5BF9\u6BD4` : `AI ${score2} \xB7 Benchmark`, thesis2 = isZh ? `${item.operator} ${item.hardware}\uFF0C\u8D22\u4EA7\u9669 Loss Payee ${fmtCompact(item.insurance?.propertyLimitUsd || 0)} \u7B2C\u4E00\u987A\u4F4D\u4FDD\u969C\uFF1B\u5F53\u524D\u6A21\u5F0F\u6309 $10K \u6D4B\u7B97\u603B\u56DE\u6B3E ${money(proj.totalCashbackUsd)}\uFF08\u5355\u5229\u5E74\u5316 ${proj.estAprPct}%\uFF09\u3002` : `${item.operator} ${item.hardware} with ${fmtCompact(item.insurance?.propertyLimitUsd || 0)} Loss Payee lien; $10K projects ${money(proj.totalCashbackUsd)} total return (${proj.estAprPct}% simple APR).`;
+    return { score: score2, badge: badge2, thesis: thesis2, tone: isVerified ? "buy" : "neutral" };
+  }
+  let pr = computePoolPricing(item, stressRatio), netRet = pr.buyPer1000 > 0 ? Number(((1e3 - pr.buyPer1000) / pr.buyPer1000 * 100).toFixed(1)) : 0, zeroLossDrop = (20 + netRet).toFixed(1), paused = pr.riskState === "AI_RISK_PAUSE", mrrBonus = item.mrr >= 1e5 ? 10 : item.mrr >= 4e4 ? 6 : 2, termBonus = pr.t <= 10 ? 5 : 2, score = paused ? 48 : clamp(Math.round(76 + mrrBonus + termBonus + Math.min(5, netRet * 0.35)), 72, 96), badge = paused ? isZh ? `AI ${score} \xB7 \u7194\u65AD\u505C\u76D8` : `AI ${score} \xB7 Halted` : score >= 90 ? isZh ? `AI ${score} \xB7 \u5EFA\u8BAE Buy` : `AI ${score} \xB7 Buy Signal` : isZh ? `AI ${score} \xB7 \u9996\u635F\u7A33\u5065` : `AI ${score} \xB7 Buffered`, thesis = paused ? isZh ? "\u8425\u6536\u8DCC\u7834 -40% \u9608\u503C\uFF0CTwin AI \u5DF2\u81EA\u52A8\u89E6\u53D1\u7194\u65AD\u505C\u76D8\u5E76\u51BB\u7ED3\u65B0\u589E Buy\uFF0C\u4F18\u5148\u4FDD\u62A4\u5B58\u91CF\u56DE\u6B3E\u3002" : "Revenue breached -40% circuit breaker; Twin AI froze new Buy fills to protect existing holders." : isZh ? `\u6708\u6536 ${amt(item.mrr)} \xB7 ${pr.t}m \u56DE\u6B3E\uFF0C\u5F53\u524D Buy $${pr.buyPer1000}\uFF08\u51C0\u8D5A +${netRet}%\uFF09\uFF1B\u53E0\u52A0 20% \u9996\u635F\u540E\u56DE\u6B3E\u7F3A\u53E3\u8FBE -${zeroLossDrop}% \u4ECD\u4E0D\u4E8F\u672C\u91D1\u3002` : `MRR ${amt(item.mrr)} over ${pr.t}m at Buy $${pr.buyPer1000} (+${netRet}%); 20% first-loss buffer protects principal down to -${zeroLossDrop}%.`;
+  return { score, badge, thesis, tone: paused ? "sell" : score >= 90 ? "buy" : "neutral" };
+}
+function runTwinAiQuery(rawText, st) {
+  let isZh = st.lang === "zh", q = String(rawText || "").trim(), qLow = q.toLowerCase(), cashRows = buildCashflowRows(st.projects).map((r) => ({ ...r, ai: computeAiAssetSignal(r, isZh) })).sort((a, b) => b.ai.score - a.ai.score), gpuRows = buildComputeRows().map((r) => ({ ...r, ai: computeAiAssetSignal(r, isZh) })).sort((a, b) => b.ai.score - a.ai.score), twinName = getEffectiveTwin(st)?.name || "Twin AI";
+  if (/phala|b300|nvl72|利润|租赁|算力|gpu|lease/i.test(qLow) && !/组合|配置|分散|alloc/i.test(qLow)) {
+    let b300 = gpuRows.find((p) => p.id === "phala-b300-fleet") || gpuRows[0], nvl = gpuRows.find((p) => p.id === "phala-rubin-nvl72") || gpuRows[1] || b300, ps50 = computeGpuLoanProjection(b300, 1e4, "profit_share", 50), lease = computeGpuLoanProjection(nvl, 1e4, "lease", 50);
+    return {
+      kind: "compare_gpu",
+      title: isZh ? `${twinName} \u7814\u5224 \xB7 Phala \u5229\u6DA6\u5206\u6210 70% vs 36\u671F\u56FA\u5B9A\u79DF\u8D41` : `${twinName} \xB7 Phala Profit-Share vs 36m Lease`,
+      summary: isZh ? `\u6309 $10,000 \u672C\u91D1\u6D4B\u7B97\uFF1APhala B300 \u5229\u6DA6\u5206\u6210\uFF0850% \u6B8B\u503C\uFF09\u9884\u8BA1\u6BCF\u5B63\u5206\u7EA2 ${money(ps50.quarterlyPayoutUsd)} + \u9000\u51FA\u56DE\u6536 ${money(ps50.exitSettlementUsd)} = \u5408\u8BA1 ${money(ps50.totalCashbackUsd)}\uFF1BVera Rubin NVL72 36 \u671F\u79DF\u8D41\u6BCF\u6708\u56FA\u5B9A\u56DE\u6B3E ${money(lease.monthlyPayoutUsd)}\uFF0C\u5408\u8BA1 ${money(lease.totalCashbackUsd)}\uFF081.20\xD7\uFF0C\u6CE2\u52A8\u6700\u4F4E\uFF09\u3002` : `On $10,000: B300 Profit-Share (50% residual) totals ${money(ps50.totalCashbackUsd)} (${money(ps50.quarterlyPayoutUsd)}/Q); NVL72 36m Lease pays fixed ${money(lease.monthlyPayoutUsd)}/mo totaling ${money(lease.totalCashbackUsd)} (1.20x).`,
+      items: [
+        {
+          label: isZh ? "Phala \xB7 DGX B300\uFF0870% \u5229\u6DA6\u5206\u6210\uFF09" : "Phala \xB7 DGX B300 (70% Profit-Share)",
+          meta: isZh ? `AI ${b300.ai.score} \xB7 \u5B63\u5206 ${money(ps50.quarterlyPayoutUsd)} \xB7 \u6B8B\u503C\u9000\u51FA ${money(ps50.exitSettlementUsd)}` : `AI ${b300.ai.score} \xB7 ${money(ps50.quarterlyPayoutUsd)}/Q`,
+          href: `#gpu/${encodeURIComponent(b300.id)}`
+        },
+        {
+          label: isZh ? "Phala \xB7 Vera Rubin NVL72\uFF0836\u671F\u79DF\u8D41\uFF09" : "Phala \xB7 Vera Rubin NVL72 (36m Lease)",
+          meta: isZh ? `AI ${nvl.ai.score} \xB7 \u6708\u4ED8 ${money(lease.monthlyPayoutUsd)} \xB7 Loss Payee $34M` : `AI ${nvl.ai.score} \xB7 ${money(lease.monthlyPayoutUsd)}/mo`,
+          href: `#gpu/${encodeURIComponent(nvl.id)}`
+        }
+      ],
+      execPlan: [
+        { tab: "gpu", id: b300.id, name: b300.code, amount: 5e3, mode: "profit_share" },
+        { tab: "gpu", id: nvl.id, name: nvl.code, amount: 5e3, mode: "lease" }
+      ]
+    };
+  }
+  if (/压力|40%|风险|预警|首损|熔断|stress|risk/i.test(qLow)) {
+    let top3 = cashRows.slice(0, 3);
+    return {
+      kind: "stress_scan",
+      title: isZh ? `${twinName} \u5168\u76D8\u98CE\u63A7\u626B\u63CF \xB7 -40% \u8425\u6536\u538B\u529B\u4E0E 20% \u9996\u635F\u9A8C\u7B97` : `${twinName} Risk Scan \xB7 -40% Shock & 20% First-Loss`,
+      summary: isZh ? `\u5DF2\u5BF9\u5168\u90E8 ${cashRows.length} \u4E2A\u73B0\u91D1\u6D41\u6C60\u6267\u884C -20% / -40% \u538B\u529B\u9A8C\u7B97\uFF1A20% \u7F3A\u53E3\u5185\u6240\u6709\u6C60\u5747\u7531\u9996\u635F\u7F13\u51B2 100% \u5438\u6536\uFF08\u4E70\u65B9\u672C\u91D1\u96F6\u635F\uFF09\uFF1B\u5F53\u6708\u6536\u504F\u79BB \u2264 -40% \u65F6\uFF0CAI \u81EA\u52A8\u7194\u65AD\u51BB\u7ED3\u65B0\u589E Buy\u3002\u4EE5\u4E0B 3 \u4E2A\u6807\u7684\u6297\u8DCC\u5B89\u5168\u8FB9\u9645\u6700\u9AD8\uFF1A` : `Stress-tested all ${cashRows.length} cashflow pools: 20% first-loss fully absorbs up to -20% shortfall; <= -40% triggers AI circuit breaker. Top resilient pools:`,
+      items: top3.map((r) => ({
+        label: `${r.name} (${r.sub})`,
+        meta: isZh ? `\u6708\u6536 ${amt(r.mrr)} \xB7 \u96F6\u4E8F\u5BB9\u9519 -${(20 + r.netReturnPct).toFixed(1)}% \xB7 Buy $${r.buyPer1000}` : `MRR ${amt(r.mrr)} \xB7 Zero-loss down to -${(20 + r.netReturnPct).toFixed(1)}%`,
+        href: `#cash/${encodeURIComponent(r.id)}`
+      })),
+      execPlan: top3.slice(0, 1).map((r) => ({ tab: "cash", id: r.id, name: r.name, amount: 5e3 }))
+    };
+  }
+  if (/配置|组合|分散|买|buy|10000|10,000|1万|5000|alloc/i.test(qLow)) {
+    let kMatch = q.match(/\$?\s*(\d+(?:\.\d+)?)\s*[kK]\b/), bigMatch = q.match(/\$?\s*(\d{1,3}(?:,\d{3})+|\d{4,7})\b/), budget = 1e4;
+    kMatch ? budget = Math.round(Number(kMatch[1]) * 1e3) : bigMatch && (budget = Math.round(Number(bigMatch[1].replace(/,/g, "")))), budget = clamp(Math.round(budget / 1e3) * 1e3, 2e3, 25e3);
+    let cashAmt = Math.max(1e3, Math.floor(budget / 2e3) * 1e3), gpuAmt = Math.max(1e3, budget - cashAmt), bestCash = cashRows[0], bestGpu = gpuRows[0];
+    return {
+      kind: "allocate",
+      title: isZh ? `${twinName} \u8DE8\u54C1\u7C7B\u7EC4\u5408\u5EFA\u8BAE \xB7 ${money(budget)}\uFF08\u73B0\u91D1\u6D41 + \u7B97\u529B\u503A\uFF09` : `${twinName} Cross-Asset Plan \xB7 ${money(budget)}`,
+      summary: isZh ? `\u6309\u98CE\u9669\u6536\u76CA\u6BD4\u6700\u4F18\u5206\u914D ${money(budget)}\uFF1A50% \u4E70\u5165\u9AD8\u6708\u6536\u73B0\u91D1\u6D41\u6C60 ${bestCash.name}\uFF08Buy $${bestCash.buyPer1000} \xB7 20% \u9996\u635F\u4FDD\u62A4\uFF09\uFF0C50% \u914D\u7F6E\u5B9E\u76D8\u7B97\u529B\u503A ${bestGpu.code}\uFF08Loss Payee \u4FDD\u9669\u7B2C\u4E00\u987A\u4F4D\uFF09\u3002\u70B9\u51FB\u4E0B\u65B9\u6309\u94AE\u53EF\u7531 Twin \u4E00\u952E\u6A21\u62DF\u6210\u4EA4\u3002` : `Optimal ${money(budget)} split: 50% ${bestCash.name} cashflow (20% first-loss) + 50% ${bestGpu.code} insured GPU debt. Click below for 1-click Twin execution.`,
+      items: [
+        {
+          label: `Buy ${bestCash.name} \xB7 ${money(cashAmt)}`,
+          meta: isZh ? `${bestCash.ai.badge} \xB7 \u6708\u6536 ${amt(bestCash.mrr)} \xB7 \u51C0\u8D5A +${bestCash.netReturnPct}%` : `${bestCash.ai.badge} \xB7 +${bestCash.netReturnPct}%`,
+          href: `#cash/${encodeURIComponent(bestCash.id)}`
+        },
+        {
+          label: `Buy ${bestGpu.nameZh} \xB7 ${money(gpuAmt)}`,
+          meta: isZh ? `${bestGpu.ai.badge} \xB7 \u5E74\u5316 ${pct(bestGpu.aprLow, 1)}\u2013${pct(bestGpu.aprHigh, 1)}` : `${bestGpu.ai.badge}`,
+          href: `#gpu/${encodeURIComponent(bestGpu.id)}`
+        }
+      ],
+      execPlan: [
+        { tab: "cash", id: bestCash.id, name: bestCash.name, amount: cashAmt },
+        { tab: "gpu", id: bestGpu.id, name: bestGpu.code, amount: gpuAmt, mode: bestGpu.defaultMode || "profit_share" }
+      ]
+    };
+  }
+  let picks = [cashRows[0], cashRows[1], gpuRows[0]].filter(Boolean);
+  return {
+    kind: "top_scan",
+    title: isZh ? `${twinName} \u5168\u5E02\u573A\u626B\u63CF \xB7 AI \u7EFC\u5408\u8BC4\u5206 Top 3 \u6807\u7684` : `${twinName} Market Scan \xB7 Top 3 AI-Rated Pools`,
+    summary: isZh ? `\u5DF2\u5B9E\u65F6\u6838\u9A8C ${cashRows.length} \u4E2A\u73B0\u91D1\u6D41\u6C60\u4E0E ${gpuRows.length} \u4E2A\u7B97\u529B\u501F\u8D37\u6C60\uFF0C\u6309\u300C\u6708\u6536\u8986\u76D6\u5EA6 + \u9996\u635F\u5B89\u5168\u8FB9\u9645 + \u62B5\u62BC\u4FDD\u9669\u987A\u4F4D\u300D\u7B5B\u51FA\u5F53\u524D\u6700\u9AD8\u6027\u4EF7\u6BD4 Top 3\uFF1A` : `Scanned ${cashRows.length} cashflow pools and ${gpuRows.length} compute debt facilities by revenue coverage, first-loss safety, and insured lien:`,
+    items: picks.map((p) => ({
+      label: p.gpu ? isZh ? p.nameZh : p.nameEn : `${p.name} (${p.sub})`,
+      meta: p.gpu ? `${p.ai.badge} \xB7 ${pct(p.aprLow, 1)}\u2013${pct(p.aprHigh, 1)} \xB7 Loss Payee ${fmtCompact(p.insurance.propertyLimitUsd)}` : `${p.ai.badge} \xB7 Buy $${p.buyPer1000} \xB7 +${p.netReturnPct}%`,
+      href: `#${p.gpu ? "gpu" : "cash"}/${encodeURIComponent(p.id)}`
+    })),
+    execPlan: [
+      { tab: "cash", id: cashRows[0].id, name: cashRows[0].name, amount: 5e3 }
+    ]
+  };
+}
+function renderHomeTwinCommandBar(st) {
+  let isZh = st.lang === "zh", t = (zh, en) => isZh ? zh : en, twin = getEffectiveTwin(st), isManaged = st.execMode === "managed", riskLabels = {
+    conservative: t("\u7A33\u5065", "Conservative"),
+    balanced: t("\u5E73\u8861", "Balanced"),
+    growth: t("\u8FDB\u53D6", "Growth")
+  }, chips = [
+    [t("\u626B\u63CF AI \u8BC4\u7EA7 Top 3", "Scan Top 3 AI Pools"), t("\u2726 \u626B\u63CF AI \u8BC4\u7EA7 Top 3", "\u2726 Scan AI Top 3")],
+    [t("\u5BF9\u6BD4 Phala B300 \u5229\u6DA6\u5206\u6210 vs 36\u671F\u79DF\u8D41", "Compare Phala Profit-Share vs 36m Lease"), t("\u2726 \u5BF9\u6BD4 Phala \u5229\u6DA6\u5206\u6210 vs 36\u671F\u79DF\u8D41", "\u2726 Phala Profit-Share vs Lease")],
+    [t("\u5E2E\u6211\u914D\u7F6E $10,000 \u73B0\u91D1\u6D41 + \u7B97\u529B\u503A\u7EC4\u5408", "Allocate $10,000 Cashflow + GPU Debt"), t("\u2726 \u4E00\u952E\u914D $10,000 \u73B0\u91D1\u6D41 + \u7B97\u529B\u503A", "\u2726 Allocate $10K Mix")],
+    [t("\u5168\u76D8 -40% \u8425\u6536\u538B\u529B\u6D4B\u8BD5\u4E0E\u98CE\u9669\u9884\u8B66", "Run -40% Market Stress & Risk Scan"), t("\u2726 \u5168\u76D8 -40% \u538B\u529B\u6D4B\u8BD5\u4E0E\u98CE\u63A7\u9884\u8B66", "\u2726 -40% Stress Scan")]
+  ], res = st.homeAiResult;
+  return `
+    <section class="v17-ai-bar" aria-label="Twin AI Command Center">
+      <div class="v17-ai-top">
+        <div class="v17-ai-id">
+          ${twin ? `
+            <span class="v17-twin-badge">
+              <i class="twin-live-dot"></i>
+              <b>${esc(twin.name)}</b>
+              <em>${esc(riskLabels[twin.riskTier] || riskLabels.balanced)}</em>
+            </span>
+            <span class="v17-ai-pulse">
+              ${isManaged ? t("\u26A1 \u6258\u7BA1\u81EA\u52A8\u5DE1\u822A\u4E2D", "\u26A1 Managed Auto-Scan") : t("\u2726 AI \u7814\u5224\u5728\u7EBF", "\u2726 Twin AI Online")}
+              \xB7 <span class="num">${money(st.balanceUsd)} USD</span>
+              \xB7 ${t(`\u76EF\u76D8 ${st.projects.length} \u73B0\u91D1\u6D41\u6C60 + ${COMPUTE_POOLS.length} \u7B97\u529B\u6C60`, `Watching ${st.projects.length} cashflow + ${COMPUTE_POOLS.length} GPU pools`)}
+            </span>` : `
+            <form class="v17-inline-reg" id="v17HomeTwinForm">
+              <span class="v17-unreg-tag">\u25CB ${t("\u672A\u6FC0\u6D3B Twin", "Twin Inactive")}</span>
+              <input id="v17HomeTwinName" type="text" maxlength="32" value="${esc(st.twinNameDraft)}" placeholder="${t("3 \u79D2\u547D\u540D\u4F60\u7684 Twin\uFF08\u5982 sepera.twin\uFF09", "Name your Twin (e.g. sepera.twin)")}" autocomplete="off" />
+              <button type="submit" class="solid v17-reg-btn">${t("\u6FC0\u6D3B Twin", "Activate Twin")}</button>
+            </form>`}
+        </div>
+        <div class="v17-ai-modes">
+          <div class="v17-mode-pill" role="tablist">
+            <button type="button" data-a="exec-mode" data-v="managed" class="${isManaged ? "active" : ""}">${t("\u6258\u7BA1", "Managed")}</button>
+            <button type="button" data-a="exec-mode" data-v="confirm" class="${isManaged ? "" : "active"}">${t("\u786E\u8BA4", "Confirm")}</button>
+          </div>
+          ${isManaged && twin ? `<button type="button" class="v17-auto-run-btn" data-a="twin-auto-run">\u26A1 ${t("\u81EA\u52A8\u6267\u884C 1 \u7B14", "Auto-Trade 1")}</button>` : ""}
+        </div>
+      </div>
+
+      <form class="v17-ai-form" id="v17HomeAiForm">
+        <span class="v17-ai-glyph">\u2726</span>
+        <input id="v17HomeAiInput" type="text" value="${esc(st.homeAiDraft)}" placeholder="${t("\u5411\u4F60\u7684 Twin \u4E0B\u8FBE\u6307\u4EE4\uFF1A\u7B5B\u9009\u9AD8\u6536\u76CA\u6C60\u3001\u5BF9\u6BD4 Phala \u7B97\u529B\u65B9\u6848\u3001\u914D\u7F6E $10,000 \u7EC4\u5408\u6216\u6267\u884C -40% \u538B\u529B\u6D4B\u8BD5\u2026", "Ask your Twin to scan top pools, compare Phala GPU structures, allocate $10,000, or run -40% stress tests\u2026")}" autocomplete="off" />
+        <button type="submit" class="solid v17-ai-send">${t("Twin \u7814\u5224 \u2192", "Ask Twin \u2192")}</button>
+      </form>
+
+      <div class="v17-ai-chips">
+        ${chips.map(([prompt, label]) => `<button type="button" data-a="ai-chip" data-v="${esc(prompt)}">${esc(label)}</button>`).join("")}
+      </div>
+
+      ${res ? `<div class="v17-ai-result">
+              <div class="v17-ai-res-head">
+                <b>\u2726 ${esc(res.title)}</b>
+                <button type="button" class="v17-ai-close" data-a="ai-close">${t("\u6536\u8D77 \u2715", "Close \u2715")}</button>
+              </div>
+              <p class="v17-ai-res-sum">${esc(res.summary)}</p>
+              <div class="v17-ai-res-list">
+                ${res.items.map(
+    (it) => `
+                  <a class="v17-ai-res-row" href="${esc(it.href)}">
+                    <div>
+                      <b>${esc(it.label)}</b>
+                      <small>${esc(it.meta)}</small>
+                    </div>
+                    <span class="v17-ai-go">${t("\u67E5\u770B\u8BE6\u60C5", "Inspect")} \u2192</span>
+                  </a>`
+  ).join("")}
+              </div>
+              ${res.execPlan?.length ? `<div class="v17-ai-res-foot">
+                      <button type="button" class="solid v17-ai-exec-btn" data-a="ai-exec-plan">\u26A1 ${t(`\u7531 ${twin ? twin.name : "Twin"} \u4E00\u952E\u6A21\u62DF\u6267\u884C\u4E0A\u8FF0\u65B9\u6848`, `Execute Plan via ${twin ? twin.name : "Twin"}`)}</button>
+                      <small>${t("\u6A21\u62DF\u8D26\u6237\u5373\u65F6\u5199\u5165\u6301\u4ED3\u4E0E\u6210\u4EA4\u8BB0\u5F55 \xB7 \u968F\u65F6\u53EF Sell \u9000\u51FA", "Instant simulation fill into positions & ledger")}</small>
+                    </div>` : ""}
+            </div>` : ""}
+      ${st.notice && !st.selectedId ? `<div class="dock-notice is-${st.noticeTone}" style="margin-top:10px;" role="status">${esc(st.notice)}</div>` : ""}
+    </section>`;
+}
 function buildCashflowRows(projects) {
   return (projects || []).map((p) => {
     let q = computePoolPricing(p, 1), netReturnPct = q.buyPer1000 > 0 ? Number(((1e3 - q.buyPer1000) / q.buyPer1000 * 100).toFixed(1)) : 0, spreadPct = q.buyPer1000 > 0 ? Number(((q.buyPer1000 - q.sellPer1000) / q.buyPer1000 * 100).toFixed(2)) : 0;
@@ -700,7 +876,7 @@ function renderMark(item, large = !1) {
   return `<span class="mark ${large ? "is-lg" : ""}">${esc(code)}</span>`;
 }
 function renderTopbar(st) {
-  let isZh = st.lang === "zh", t = (zh, en) => isZh ? zh : en, isDark = st.theme === "dark";
+  let isZh = st.lang === "zh", t = (zh, en) => isZh ? zh : en, isDark = st.theme === "dark", twin = getEffectiveTwin(st);
   return `
     <header class="v16-header">
       <div class="frame v16-top-inner">
@@ -716,6 +892,11 @@ function renderTopbar(st) {
         </div>
 
         <div class="v16-top-right">
+          <button type="button" class="v17-top-twin ${twin ? "is-live" : ""}" data-a="focus-twin" title="${t("\u5B9A\u4F4D\u5230 Twin AI \u6307\u4EE4\u4E0E\u8EAB\u4EFD\u72B6\u6001", "Focus Twin AI Command")}">
+            <i class="${twin ? "twin-live-dot" : "twin-idle-dot-dark"}"></i>
+            <span>${twin ? esc(twin.name) : t("\u6FC0\u6D3B Twin", "Activate Twin")}</span>
+            ${twin && st.execMode === "managed" ? "<em>AUTO</em>" : ""}
+          </button>
           <a href="#mcp" data-nav="mcp" class="v16-mcp-link ${st.tab === "mcp" ? "active" : ""}" title="${t("Loka MCP \u72EC\u7ACB\u4EA4\u6613\u63D2\u4EF6\u4E2D\u5FC3", "Loka MCP Plugin Hub")}">
             <span class="mcp-glyph">&gt;_</span>
             <span>MCP</span>
@@ -760,6 +941,7 @@ function renderCashflowLeaderboardPage(st) {
     { ts: "16:12:51", asset: "Gojiberry AI", side: "buy", price: "$914", notional: "$15,000", href: "#cash/gojiberry.ai" }
   ].slice(0, 5);
   return `
+    ${renderHomeTwinCommandBar(st)}
     <div class="v16-page-head">
       <div>
         <div class="v16-eyebrow">LOKA &nbsp;/&nbsp; CASHFLOW TRADING</div>
@@ -821,7 +1003,10 @@ function renderCashflowLeaderboardPage(st) {
             <div class="v16-asset-cell">
               ${renderMark(r)}
               <div class="v16-asset-meta">
-                <b>${esc(r.name)}</b>
+                <div class="v16-title-line">
+                  <b>${esc(r.name)}</b>
+                  <span class="v17-ai-tag is-${computeAiAssetSignal(r, isZh).tone}">${esc(computeAiAssetSignal(r, isZh).badge)}</span>
+                </div>
                 <small>${esc(r.sub)} \xB7 ${esc(r.category || "SaaS")} \xB7 ${esc(r.date || "\u2014")}</small>
               </div>
             </div>
@@ -915,6 +1100,7 @@ function renderComputeLeaderboardPage(st) {
     return typeof av == "number" && typeof bv == "number" ? dir * (av - bv) : dir * String(av).localeCompare(String(bv));
   });
   return `
+    ${renderHomeTwinCommandBar(st)}
     <div class="v16-page-head">
       <div>
         <div class="v16-eyebrow">LOKA &nbsp;/&nbsp; DATA CENTER &amp; GPU COMPUTE DEBT</div>
@@ -985,6 +1171,7 @@ function renderComputeLeaderboardPage(st) {
                   <span class="v16-tier-badge ${r.listingTier === "verified" ? "is-verified" : "is-bench"}">
                     ${r.listingTier === "verified" ? t("\u25CF \u5B9E\u76D8\u7ED3\u6784", "\u25CF Verified") : t("\u25D0 \u57FA\u51C6\u6F14\u7EC3", "\u25D0 Benchmark")}
                   </span>
+                  <span class="v17-ai-tag is-${computeAiAssetSignal(r, isZh).tone}">${esc(computeAiAssetSignal(r, isZh).badge)}</span>
                 </div>
                 <small>${esc(r.hardware)} \xB7 ${esc(r.colocation?.site || "")}</small>
               </div>
@@ -1396,7 +1583,7 @@ function renderTwinExecutionDock(st, item) {
   ).join("")}
         </div>
         <button type="submit" class="solid dock-reg-submit">${t("\u6CE8\u518C\u5E76\u6FC0\u6D3B Twin", "Register & Activate Twin")}</button>
-      </form>`, zoneBHtml = `
+      </form>`, aiSig = computeAiAssetSignal(item, isZh, st.stressRatio, st.residualPct), zoneBHtml = `
     <div class="dock-mode-tabs" role="tablist">
       <button type="button" data-a="exec-mode" data-v="managed" class="${isManaged ? "active" : ""}">
         <span>${t("\u6258\u7BA1", "Managed")}</span>
@@ -1406,13 +1593,28 @@ function renderTwinExecutionDock(st, item) {
         <span>${t("\u786E\u8BA4", "Confirm")}</span>
       </button>
     </div>
+    <div class="dock-ai-card" id="v17DockAiCard">
+      <div class="dock-ai-head">
+        <span class="v17-ai-tag is-${aiSig.tone}">\u2726 ${esc(twin ? twin.name : "Twin AI")} \xB7 ${aiSig.score}/100</span>
+        <button type="button" class="dock-ai-fill-btn" data-a="ai-fill-size">${t("AI \u586B\u6700\u4F18\u91D1\u989D", "AI Optimal Size")}</button>
+      </div>
+      <p class="dock-ai-thesis">${esc(aiSig.thesis)}</p>
+      <form class="dock-cmd-form" id="v17DockAskForm">
+        <input id="v17DockAskInput" type="text" value="${esc(st.dockAiDraft)}" placeholder="${t("\u95EE Twin\uFF1A\u5B89\u5168\u5417\uFF1F/ \u8DCC30%\u4E8F\u5417\uFF1F/ \u5BF9\u6BD4\u79DF\u8D41\u2026", "Ask Twin: Is it safe? / Stress test?\u2026")}" autocomplete="off" />
+        <button type="submit">${t("\u95EE Twin", "Ask")}</button>
+      </form>
+      ${st.dockAiAnswer ? `<div class="dock-ai-ans">${esc(st.dockAiAnswer)}</div>` : ""}
+    </div>
     ${isManaged && twin ? `<div class="dock-managed-card">
             <div class="dock-mc-top">
               <div>
                 <b>${esc(twin.name)} \xB7 ${t("\u6258\u7BA1\u7B56\u7565\u8FD0\u884C\u4E2D", "Managed Policy Active")}</b>
                 <small>${t(`\u5355\u7B14\u4E0A\u9650 ${money(st.managedCapUsd)} \xB7 -40% \u81EA\u52A8\u7194\u65AD`, `Cap ${money(st.managedCapUsd)} \xB7 -40% Circuit Breaker`)}</small>
               </div>
-              <button type="button" class="dock-kill-btn" data-a="kill-managed">${t("\u6025\u505C", "STOP")}</button>
+              <div class="dock-mc-btns">
+                <button type="button" class="dock-auto-btn" data-a="twin-auto-run">\u26A1 ${t("\u81EA\u52A8\u6267\u884C", "Auto")}</button>
+                <button type="button" class="dock-kill-btn" data-a="kill-managed">${t("\u6025\u505C", "STOP")}</button>
+              </div>
             </div>
             <form class="dock-cmd-form" id="v16ManagedCmdForm">
               <input id="v16ManagedCmd" type="text" value="${esc(st.managedCmdDraft)}" placeholder="${isGpu ? t("\u5982\uFF1A\u6B8B\u503C \u226550% \u81EA\u52A8 Buy $5,000", "e.g. Buy $5,000 at >=50% residual") : t(`\u5982\uFF1A\u8DCC\u5230 $${Math.max(600, (pr?.buyPer1000 || 900) - 20)} \u81EA\u52A8 Buy $3,000`, "e.g. Buy $3,000 <= 880")}" autocomplete="off" />
@@ -1877,9 +2079,124 @@ if (typeof window < "u" && typeof document < "u") {
         state.balanceUsd += 25e3, state.notice = state.lang === "zh" ? "\u5DF2\u8865\u5145 +$25,000 \u6A21\u62DF\u4F59\u989D" : "Added +$25,000 simulated USD", state.noticeTone = "ok", persistLocal(), draw();
         return;
       }
+      if (a === "focus-twin") {
+        if (state.tab === "mcp") {
+          location.hash = "#cash";
+          return;
+        }
+        let target = document.getElementById("v17HomeTwinName") || document.getElementById("v17HomeAiInput") || document.getElementById("v16TwinName") || document.getElementById("v17DockAskInput");
+        target && (target.scrollIntoView({ behavior: "smooth", block: "center" }), target.focus());
+        return;
+      }
+      if (a === "ai-chip") {
+        state.homeAiDraft = v || "", state.homeAiResult = runTwinAiQuery(v || "", state), state.notice = "", draw();
+        return;
+      }
+      if (a === "ai-close") {
+        state.homeAiResult = null, draw();
+        return;
+      }
+      if (a === "ai-exec-plan") {
+        let isZh = state.lang === "zh", twin = getEffectiveTwin(state);
+        if (!twin) {
+          state.notice = isZh ? "\u8BF7\u5148\u5728\u4E0A\u65B9 3 \u79D2\u8F93\u5165 Twin \u540D\u79F0\u5E76\u70B9\u51FB\u300C\u6FC0\u6D3B Twin\u300D\uFF0C\u518D\u7531 Twin \u4E00\u952E\u6267\u884C" : "Activate your Twin above first to execute the plan", state.noticeTone = "warn", draw(), document.getElementById("v17HomeTwinName")?.focus();
+          return;
+        }
+        let plan = state.homeAiResult?.execPlan || [], filledCount = 0, totalSpent = 0;
+        for (let step of plan)
+          if (step.tab === "gpu") {
+            let pool = buildComputeRows().find((p) => p.id === step.id);
+            if (!pool || step.amount > state.balanceUsd) continue;
+            let mode = step.mode || pool.defaultMode || "profit_share", proj = computeGpuLoanProjection(pool, step.amount, mode, 50);
+            state.balanceUsd -= step.amount, totalSpent += step.amount;
+            let key = `gpu:${pool.id}:${mode}`, pos = state.positions.find((p) => p.key === key);
+            pos || (pos = {
+              key,
+              href: `#gpu/${encodeURIComponent(pool.id)}`,
+              name: isZh ? pool.nameZh : pool.nameEn,
+              tag: mode === "profit_share" ? "70% Profit" : `${pool.tenorMonths}m Lease`,
+              units: 0,
+              mode
+            }, state.positions.unshift(pos)), pos.units += step.amount, state.fills.unshift({
+              id: makeId("FL"),
+              ts: nowClock(),
+              assetName: pool.code,
+              side: "buy",
+              priceLabel: `${proj.estAprPct}% APR`,
+              notionalUsd: step.amount,
+              actor: twin.name,
+              href: `#gpu/${encodeURIComponent(pool.id)}`
+            }), filledCount += 1;
+          } else {
+            let asset = buildCashflowRows(state.projects).find((p) => p.id === step.id);
+            if (!asset) continue;
+            let pay = Math.round(asset.buyPer1000 * step.amount / 1e3);
+            if (pay > state.balanceUsd) continue;
+            state.balanceUsd -= pay, totalSpent += pay;
+            let key = `cash:${asset.id}`, pos = state.positions.find((p) => p.key === key);
+            pos || (pos = {
+              key,
+              href: `#cash/${encodeURIComponent(asset.id)}`,
+              name: asset.name,
+              tag: "Cashflow",
+              units: 0,
+              mode: "market"
+            }, state.positions.unshift(pos)), pos.units += step.amount, state.fills.unshift({
+              id: makeId("FL"),
+              ts: nowClock(),
+              assetName: asset.name,
+              side: "buy",
+              priceLabel: `$${asset.buyPer1000}`,
+              notionalUsd: pay,
+              actor: twin.name,
+              href: `#cash/${encodeURIComponent(asset.id)}`
+            }), filledCount += 1;
+          }
+        filledCount > 0 ? (state.notice = isZh ? `\u26A1 ${twin.name} \u5DF2\u6309 AI \u65B9\u6848\u81EA\u52A8\u6A21\u62DF\u6210\u4EA4 ${filledCount} \u7B14\uFF08\u5408\u8BA1 ${money(totalSpent)}\uFF09\uFF0C\u5DF2\u5199\u5165\u6301\u4ED3\u4E0E\u8FD1\u671F\u6210\u4EA4\u6D41\uFF01` : `\u26A1 ${twin.name} executed ${filledCount} simulated fills (${money(totalSpent)}) into portfolio.`, state.noticeTone = "ok", persistLocal()) : (state.notice = isZh ? "\u6A21\u62DF\u4F59\u989D\u4E0D\u8DB3\uFF0C\u8BF7\u5148\u8FDB\u5165\u4EFB\u610F\u6807\u7684\u70B9\u51FB\u9876\u90E8 +\u52A0\u8D44" : "Insufficient simulated balance", state.noticeTone = "warn"), draw();
+        return;
+      }
+      if (a === "twin-auto-run") {
+        let isZh = state.lang === "zh", twin = getEffectiveTwin(state);
+        if (!twin) {
+          state.twinPromptHighlight = !0, state.notice = isZh ? "\u8BF7\u5148 3 \u79D2\u6FC0\u6D3B Twin \u518D\u8FD0\u884C\u6258\u7BA1\u81EA\u52A8\u4EA4\u6613" : "Activate Twin first", state.noticeTone = "warn", draw();
+          return;
+        }
+        let target = currentAsset() || (state.tab === "gpu" ? buildComputeRows().sort((a1, b1) => computeAiAssetSignal(b1, isZh).score - computeAiAssetSignal(a1, isZh).score)[0] : buildCashflowRows(state.projects).sort((a1, b1) => computeAiAssetSignal(b1, isZh).score - computeAiAssetSignal(a1, isZh).score)[0]);
+        if (!target) return;
+        let autoAmt = Math.min(state.managedCapUsd, target.gpu ? 5e3 : 3e3), pay = target.gpu ? autoAmt : Math.round(target.buyPer1000 * autoAmt / 1e3);
+        if (pay > state.balanceUsd) {
+          state.notice = isZh ? "\u4F59\u989D\u4E0D\u8DB3\uFF0C\u8BF7\u70B9\u51FB +\u52A0\u8D44 \u540E\u91CD\u8BD5\u6258\u7BA1\u6267\u884C" : "Insufficient balance for auto-trade", state.noticeTone = "warn", draw();
+          return;
+        }
+        state.balanceUsd -= pay;
+        let mode = target.gpu ? target.defaultMode || "profit_share" : "market", key = target.gpu ? `gpu:${target.id}:${mode}` : `cash:${target.id}`, pos = state.positions.find((p) => p.key === key);
+        pos || (pos = {
+          key,
+          href: `#${target.gpu ? "gpu" : "cash"}/${encodeURIComponent(target.id)}`,
+          name: target.gpu ? isZh ? target.nameZh : target.nameEn : target.name,
+          tag: target.gpu ? mode === "profit_share" ? "70% Profit" : `${target.tenorMonths}m Lease` : "Cashflow",
+          units: 0,
+          mode
+        }, state.positions.unshift(pos)), pos.units += autoAmt, state.fills.unshift({
+          id: makeId("FL"),
+          ts: nowClock(),
+          assetName: target.gpu ? target.code : target.name,
+          side: "buy",
+          priceLabel: target.gpu ? `${pct(target.aprLow, 1)} APR` : `$${target.buyPer1000}`,
+          notionalUsd: pay,
+          actor: `${twin.name} (AUTO)`,
+          href: `#${target.gpu ? "gpu" : "cash"}/${encodeURIComponent(target.id)}`
+        }), state.ledgerTab = "positions", state.notice = isZh ? `\u26A1 ${twin.name} \u6258\u7BA1\u81EA\u52A8\u6267\u884C\u6210\u529F\uFF1ABuy ${target.gpu ? target.code : target.name} \xB7 ${money(pay)}\uFF08\u5355\u7B14\u62A4\u680F\u5185\uFF09` : `\u26A1 ${twin.name} auto-filled Buy ${target.gpu ? target.code : target.name} (${money(pay)})`, state.noticeTone = "ok", persistLocal(), draw();
+        return;
+      }
+      if (a === "ai-fill-size") {
+        let tier = getEffectiveTwin(state)?.riskTier || "balanced", pctMap = { conservative: 0.08, balanced: 0.14, growth: 0.22 }, raw = Math.round(state.balanceUsd * (pctMap[tier] || 0.14) / 1e3) * 1e3, opt = clamp(raw, 1e3, Math.min(state.managedCapUsd, 25e3));
+        state.amount = opt, state.amountDraft = String(opt), state.review = !1, state.dockAiAnswer = state.lang === "zh" ? `\u5DF2\u6309\u300C${tier === "conservative" ? "\u7A33\u5065" : tier === "growth" ? "\u8FDB\u53D6" : "\u5E73\u8861"}\u300D\u98CE\u9669\u6863\u4E0E\u5F53\u524D\u4F59\u989D\uFF0C\u81EA\u52A8\u586B\u5165\u6700\u4F18\u5355\u7B14\u9762\u503C ${money(opt)}\u3002` : `Filled optimal size ${money(opt)} for ${tier} risk profile.`, draw();
+        return;
+      }
       if (a === "exec-mode") {
         if (v === "managed" && !getEffectiveTwin(state)) {
-          state.twinPromptHighlight = !0, state.notice = state.lang === "zh" ? "\u5F00\u542F\u300C\u6258\u7BA1\u300D\u6A21\u5F0F\u524D\uFF0C\u8BF7\u5148 3 \u79D2\u6CE8\u518C Twin \u540D\u79F0" : "Register your Twin above to enable Managed mode", state.noticeTone = "warn", draw("v16TwinName");
+          state.twinPromptHighlight = !0, state.notice = state.lang === "zh" ? "\u5F00\u542F\u300C\u6258\u7BA1\u300D\u6A21\u5F0F\u524D\uFF0C\u8BF7\u5148 3 \u79D2\u6CE8\u518C Twin \u540D\u79F0" : "Register your Twin above to enable Managed mode", state.noticeTone = "warn", draw(state.selectedId ? "v16TwinName" : "v17HomeTwinName");
           return;
         }
         state.execMode = v === "managed" ? "managed" : "confirm", state.twinPromptHighlight = !1, draw();
@@ -1968,14 +2285,31 @@ if (typeof window < "u" && typeof document < "u") {
         ), draw();
       }
     }), root.addEventListener("submit", (e) => {
-      if (e.target.id === "v16TwinForm") {
+      if (e.target.id === "v16TwinForm" || e.target.id === "v17HomeTwinForm") {
         e.preventDefault();
-        let cleanName = (document.getElementById("v16TwinName")?.value || "").trim() || "alpha.twin", formatted = cleanName.includes(".") ? cleanName : `${cleanName}.twin`;
+        let cleanName = (e.target.querySelector("input")?.value || "").trim() || "sepera.twin", formatted = cleanName.includes(".") ? cleanName : `${cleanName}.twin`;
         state.twinProfile = {
           name: formatted,
           riskTier: state.twinRiskDraft || "balanced",
           registeredAt: (/* @__PURE__ */ new Date()).toISOString()
-        }, state.twinEditOpen = !1, state.twinPromptHighlight = !1, state.twinNameDraft = formatted, state.notice = state.lang === "zh" ? `\u2713 Twin\u300C${formatted}\u300D\u5DF2\u6FC0\u6D3B\uFF0C\u53EF\u968F\u65F6\u5207\u6362\u6258\u7BA1\u6216\u786E\u8BA4\u4E0B\u5355` : `\u2713 Twin "${formatted}" activated`, state.noticeTone = "ok", persistLocal(), draw();
+        }, state.twinEditOpen = !1, state.twinPromptHighlight = !1, state.twinNameDraft = formatted, state.notice = state.lang === "zh" ? `\u2713 Twin\u300C${formatted}\u300D\u5DF2\u6FC0\u6D3B\uFF0C\u73B0\u53EF\u4F7F\u7528 AI \u7814\u5224\u3001\u4E00\u952E\u6267\u884C\u4E0E\u6258\u7BA1\u6A21\u5F0F` : `\u2713 Twin "${formatted}" activated`, state.noticeTone = "ok", persistLocal(), draw();
+      } else if (e.target.id === "v17HomeAiForm") {
+        e.preventDefault();
+        let txt = (document.getElementById("v17HomeAiInput")?.value || "").trim();
+        state.homeAiDraft = txt, state.homeAiResult = runTwinAiQuery(txt || "\u626B\u63CF AI \u8BC4\u7EA7 Top 3", state), state.notice = "", draw();
+      } else if (e.target.id === "v17DockAskForm") {
+        e.preventDefault();
+        let txt = (document.getElementById("v17DockAskInput")?.value || "").trim(), item = currentAsset();
+        if (!txt || !item) return;
+        let isZh = state.lang === "zh", sig = computeAiAssetSignal(item, isZh, state.stressRatio, state.residualPct);
+        if (item.gpu) {
+          let ps = computeGpuLoanProjection(item, 1e4, "profit_share", state.residualPct), ls = computeGpuLoanProjection(item, 1e4, "lease", state.residualPct);
+          state.dockAiAnswer = /租|lease|对比/i.test(txt) ? isZh ? `\u6309 $10K \u5BF9\u6BD4\uFF1A\u5229\u6DA6\u5206\u6210 70%\uFF08${state.residualPct}% \u6B8B\u503C\uFF09\u9884\u8BA1\u603B\u56DE\u6B3E ${money(ps.totalCashbackUsd)}\uFF1B\u56FA\u5B9A\u6708\u79DF ${item.tenorMonths} \u671F\u6BCF\u6708\u56FA\u5B9A ${money(ls.monthlyPayoutUsd)}\uFF08\u603B ${money(ls.totalCashbackUsd)}\uFF09\uFF0C\u8FFD\u6C42\u786E\u5B9A\u73B0\u91D1\u6D41\u9009\u56FA\u5B9A\u6708\u79DF\uFF0C\u770B\u6DA8\u7B97\u529B\u6B8B\u503C\u9009\u5229\u6DA6\u5206\u6210\u3002` : `On $10K: Profit-Share returns ${money(ps.totalCashbackUsd)} vs Fixed Lease ${money(ls.totalCashbackUsd)} (${money(ls.monthlyPayoutUsd)}/mo).` : isZh ? `${sig.thesis} \u8D22\u4EA7\u9669 ${fmtCompact(item.insurance.propertyLimitUsd)} + \u8425\u4E1A\u4E2D\u65AD\u9669 ${fmtCompact(item.insurance.businessIncomeLimitUsd)} \u5747\u4E3A\u7B2C\u4E00\u987A\u4F4D\u8D54\u4ED8\u3002` : `${sig.thesis} Insured ${fmtCompact(item.insurance.propertyLimitUsd)} Loss Payee.`;
+        } else {
+          let wf = computeWaterfallScenarios(item, state.stressRatio, Math.max(1e3, Number(state.amount) || 5e3)), r30 = wf.rows.find((x) => x.dropPct === 30) || wf.rows[0];
+          state.dockAiAnswer = /跌|30|40|亏|安全|风险|首损/i.test(txt) ? isZh ? `\u5373\u4F7F\u56DE\u6B3E\u51FA\u73B0 -30% \u7F3A\u53E3\uFF0CLoka 20% \u9996\u635F\u5148\u5438\u6536 ${money(r30.lokaAbsorbed)}\uFF0C\u4E70\u65B9\u6700\u7EC8\u56DE\u6536 ${money(r30.buyerPayout)}\uFF08\u51C0\u635F\u76CA ${r30.netWithLoka >= 0 ? "+" : ""}${money(r30.netWithLoka)}\uFF09\uFF1B\u82E5\u504F\u79BB \u2264 -40% \u5C06\u89E6\u53D1 AI \u81EA\u52A8\u7194\u65AD\u505C\u76D8\u3002` : `Even at -30% shortfall, 20% first-loss absorbs ${money(r30.lokaAbsorbed)} -> payout ${money(r30.buyerPayout)}; <= -40% triggers AI halt.` : sig.thesis;
+        }
+        state.dockAiDraft = "", draw();
       } else if (e.target.id === "v16ManagedCmdForm") {
         e.preventDefault();
         let txt = (document.getElementById("v16ManagedCmd")?.value || "").trim(), item = currentAsset();
@@ -2016,8 +2350,12 @@ if (typeof window < "u" && typeof document < "u") {
         state.limitDraft = e.target.value;
         let parsed = Number(e.target.value);
         state.limitBuyPer1000 = e.target.value.trim() === "" || !Number.isFinite(parsed) ? NaN : parsed, state.review = !1, patchSelectors(["#v16DockReceipt", "#v16DockCta"]);
-      } else if (id === "v16TwinName")
+      } else if (id === "v16TwinName" || id === "v17HomeTwinName")
         state.twinNameDraft = e.target.value;
+      else if (id === "v17HomeAiInput")
+        state.homeAiDraft = e.target.value;
+      else if (id === "v17DockAskInput")
+        state.dockAiDraft = e.target.value;
       else if (id === "v16ManagedCmd")
         state.managedCmdDraft = e.target.value;
       else if (id === "v16StressSlider") {
@@ -2068,7 +2406,9 @@ export {
   buildCashflowRows,
   buildComputeRows,
   buildV16McpSnippet,
+  computeAiAssetSignal,
   createInitialV16State,
   renderV16App,
-  resolveActiveAsset
+  resolveActiveAsset,
+  runTwinAiQuery
 };

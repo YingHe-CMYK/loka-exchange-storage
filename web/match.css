@@ -2527,6 +2527,404 @@ body {
 }
 
 /* ==========================================================================
+   V17 · TWIN AI COMMAND BAR, TOPBAR TWIN PILL & INLINE AI SIGNALS
+   ========================================================================== */
+.v17-top-twin {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 11px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-primary);
+  background: var(--bg-surface);
+}
+
+.v17-top-twin.is-live {
+  background: var(--accent-solid);
+  color: var(--accent-ink);
+  border-color: var(--accent-solid);
+}
+
+.v17-top-twin em {
+  font-style: normal;
+  font-size: 9.5px;
+  padding: 1px 4px;
+  border: 1px solid var(--accent-ink-muted);
+  border-radius: 2px;
+}
+
+.twin-idle-dot-dark {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  border: 1.5px solid var(--ink-primary);
+  display: inline-block;
+}
+
+.v17-ai-bar {
+  border: 1.5px solid var(--ink-primary);
+  background: var(--bg-surface);
+  padding: 14px 18px;
+  margin-bottom: 24px;
+}
+
+.v17-ai-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-bottom: 11px;
+  border-bottom: 1px solid var(--line-subtle);
+}
+
+.v17-ai-id {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.v17-twin-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 10px;
+  background: var(--accent-solid);
+  color: var(--accent-ink);
+  border-radius: 3px;
+  font-size: 12.5px;
+}
+
+.v17-twin-badge em {
+  font-style: normal;
+  font-size: 10px;
+  padding: 1px 5px;
+  border: 1px solid var(--accent-ink-muted);
+  border-radius: 2px;
+  color: var(--accent-ink-muted);
+}
+
+.v17-ai-pulse {
+  font-size: 12px;
+  color: var(--ink-secondary);
+}
+
+.v17-inline-reg {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.v17-unreg-tag {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+.v17-inline-reg input {
+  height: 30px;
+  width: 240px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
+  background: var(--bg-canvas);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.v17-reg-btn {
+  height: 30px;
+  padding: 0 12px;
+  font-size: 12px;
+}
+
+.v17-ai-modes {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.v17-mode-pill {
+  display: inline-grid;
+  grid-template-columns: 1fr 1fr;
+  height: 30px;
+  padding: 2px;
+  border: 1px solid var(--line-default);
+  border-radius: 3px;
+  background: var(--bg-inset);
+}
+
+.v17-mode-pill button {
+  padding: 0 11px;
+  border-radius: 2px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-muted);
+}
+
+.v17-mode-pill button.active {
+  background: var(--accent-solid);
+  color: var(--accent-ink);
+}
+
+.v17-auto-run-btn {
+  height: 30px;
+  padding: 0 11px;
+  border: 1px solid var(--buy-line);
+  border-radius: 3px;
+  background: var(--buy-soft);
+  color: var(--buy);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.v17-ai-form {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 11px;
+  padding: 5px 5px 5px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  background: var(--bg-canvas);
+}
+
+.v17-ai-form:focus-within {
+  box-shadow: 0 0 0 1px var(--ink-primary);
+}
+
+.v17-ai-glyph {
+  font-size: 14px;
+  color: var(--ink-primary);
+  flex: none;
+}
+
+.v17-ai-form input {
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  font-size: 13.5px;
+  outline: none;
+}
+
+.v17-ai-send {
+  height: 34px;
+  padding: 0 15px;
+  font-size: 12.5px;
+  flex: none;
+}
+
+.v17-ai-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.v17-ai-chips button {
+  height: 27px;
+  padding: 0 10px;
+  border: 1px solid var(--line-default);
+  border-radius: 3px;
+  background: var(--bg-inset);
+  font-size: 11.5px;
+  color: var(--ink-secondary);
+}
+
+.v17-ai-chips button:hover {
+  border-color: var(--ink-primary);
+  color: var(--ink-primary);
+}
+
+.v17-ai-result {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px dashed var(--line-strong);
+}
+
+.v17-ai-res-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  font-size: 13.5px;
+}
+
+.v17-ai-close {
+  font-size: 11.5px;
+  color: var(--ink-muted);
+  padding: 2px 7px;
+  border: 1px solid var(--line-default);
+  border-radius: 2px;
+}
+
+.v17-ai-res-sum {
+  margin: 7px 0 10px;
+  font-size: 12.5px;
+  color: var(--ink-secondary);
+  line-height: 1.55;
+}
+
+.v17-ai-res-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 8px;
+}
+
+.v17-ai-res-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line-default);
+  background: var(--bg-canvas);
+}
+
+.v17-ai-res-row:hover {
+  border-color: var(--ink-primary);
+  background: var(--bg-elevated);
+}
+
+.v17-ai-res-row b {
+  display: block;
+  font-size: 12.5px;
+}
+
+.v17-ai-res-row small {
+  display: block;
+  font-size: 11px;
+  color: var(--ink-muted);
+  margin-top: 2px;
+}
+
+.v17-ai-go {
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.v17-ai-res-foot {
+  margin-top: 12px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.v17-ai-exec-btn {
+  height: 34px;
+  padding: 0 15px;
+  font-size: 12.5px;
+}
+
+.v17-ai-res-foot small {
+  font-size: 11.5px;
+  color: var(--ink-muted);
+}
+
+.v17-ai-tag {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 650;
+  padding: 1px 6px;
+  border-radius: 2px;
+  border: 1px solid var(--line-default);
+  color: var(--ink-secondary);
+  white-space: nowrap;
+}
+
+.v17-ai-tag.is-buy {
+  color: var(--buy);
+  background: var(--buy-soft);
+  border-color: var(--buy-line);
+}
+
+.v17-ai-tag.is-sell {
+  color: var(--sell);
+  background: var(--sell-soft);
+  border-color: var(--sell-line);
+}
+
+/* Always-Visible Dock AI Underwriting & Copilot Card */
+.dock-ai-card {
+  padding: 12px 16px;
+  background: var(--bg-inset);
+  border-bottom: 1px solid var(--line-default);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dock-ai-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.dock-ai-fill-btn {
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-primary);
+  background: var(--bg-surface);
+}
+
+.dock-ai-fill-btn:hover {
+  background: var(--accent-solid);
+  color: var(--accent-ink);
+  border-color: var(--accent-solid);
+}
+
+.dock-ai-thesis {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--ink-secondary);
+}
+
+.dock-ai-ans {
+  padding: 8px 10px;
+  border-left: 2px solid var(--ink-primary);
+  background: var(--bg-canvas);
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--ink-primary);
+}
+
+.dock-mc-btns {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.dock-auto-btn {
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid var(--buy-line);
+  border-radius: 3px;
+  background: var(--buy-soft);
+  color: var(--buy);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+/* ==========================================================================
    FOOTER & RESPONSIVE BREAKPOINTS
    ========================================================================== */
 .v16-footer {

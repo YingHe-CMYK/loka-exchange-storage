@@ -51,8 +51,10 @@ import {
 import { renderV15App } from '../match-v12/v15-ui.js';
 import {
   buildV16McpSnippet,
+  computeAiAssetSignal,
   createInitialV16State,
   renderV16App,
+  runTwinAiQuery,
 } from '../match-v12/markets.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -540,4 +542,33 @@ test('18. V16 Red-Team Regression Gate (Waterfall netWithLoka, Helios 1.15x Leas
   const heliosDetail = renderV16App(createInitialV16State({ tab: 'gpu', selectedId: 'helios-h200-sxm', computeMode: 'profit_share', residualPct: 50 }));
   assert.ok(heliosDetail.includes('$2.73M'), 'Helios 50% residual quick button must use $4.20M base -> $2.73M');
   assert.equal(heliosDetail.includes('$4.94M'), false, 'Helios must not hardcode $7.60M DGX residual $4.94M');
+});
+
+test('19. V17 First-Screen Twin Identity & AI Native Command Center (Homepage + Detail Dock)', () => {
+  // Homepage unregistered: Twin activation + AI command bar + AI row signals visible immediately on Screen 1
+  const homeUnreg = renderV16App(createInitialV16State({ tab: 'cash', selectedId: '' }));
+  assert.ok(homeUnreg.includes('激活 Twin'));
+  assert.ok(homeUnreg.includes('Twin 研判'));
+  assert.ok(homeUnreg.includes('扫描 AI 评级 Top 3'));
+  assert.ok(/AI \d{2}/.test(homeUnreg), 'Leaderboard rows must display live AI score badges');
+  assert.equal(homeUnreg.includes('我的分身'), false);
+
+  // Homepage registered: displays registered Twin name right in topbar & AI Command Bar
+  const stReg = createInitialV16State({
+    tab: 'cash',
+    selectedId: '',
+    twinProfile: { name: 'sepera.twin', riskTier: 'balanced' },
+  });
+  stReg.homeAiResult = runTwinAiQuery('帮我配置 $10,000 现金流 + 算力债组合', stReg);
+  assert.equal(stReg.homeAiResult.execPlan.length, 2);
+  const homeReg = renderV16App(stReg);
+  assert.ok(homeReg.includes('sepera.twin'));
+  assert.ok(homeReg.includes('一键模拟执行'));
+
+  // Detail dock always shows AI underwriting & Ask Twin even in Confirm mode
+  const detailConfirm = renderV16App(createInitialV16State({ tab: 'cash', selectedId: 'pingo.ai', execMode: 'confirm' }));
+  assert.ok(detailConfirm.includes('AI 填最优金额'));
+  assert.ok(detailConfirm.includes('问 Twin'));
+  const sig = computeAiAssetSignal(stReg.projects[0], true);
+  assert.ok(sig.score >= 72 && sig.score <= 97);
 });

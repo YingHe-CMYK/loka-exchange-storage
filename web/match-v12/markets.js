@@ -110,6 +110,12 @@ export function createInitialV16State(overrides = {}) {
     mcpAutoCircuit: true,
     mcpCopied: false,
     mcpSandboxOutput: null,
+
+    // V17 Twin AI Command Bar & Copilot state
+    homeAiDraft: '',
+    homeAiResult: null, // { title, summary, items: [...], execPlan: [...] }
+    dockAiDraft: '',
+    dockAiAnswer: '',
     ...overrides,
   };
 }
@@ -216,6 +222,284 @@ const quote = await loka.call('quote_pricing', { market: 'cashflow', assetId: 'p
 const gpu   = await loka.call('simulate_compute_structure', { assetId: 'phala-b300-fleet', mode: 'profit_share', residualPct: 50 });`;
 }
 
+export function computeAiAssetSignal(item, isZh = true, stressRatio = 1.0, residualPct = 50) {
+  if (item.gpu) {
+    const covRatio = item.facilityUsd > 0 ? item.equipmentValueUsd / item.facilityUsd : 1.2;
+    const isVerified = item.listingTier === 'verified';
+    const proj = computeGpuLoanProjection(item, 10000, item.defaultMode || 'profit_share', residualPct);
+    const score = clamp(
+      Math.round(80 + (isVerified ? 9 : 2) + Math.min(5, covRatio * 2.5) + (item.aprHigh >= 20 ? 3 : 1)),
+      76,
+      97
+    );
+    const badge = isVerified
+      ? isZh
+        ? `AI ${score} · 实盘优先`
+        : `AI ${score} · Verified Top`
+      : isZh
+        ? `AI ${score} · 基准对比`
+        : `AI ${score} · Benchmark`;
+    const thesis = isZh
+      ? `${item.operator} ${item.hardware}，财产险 Loss Payee ${fmtCompact(item.insurance?.propertyLimitUsd || 0)} 第一顺位保障；当前模式按 $10K 测算总回款 ${money(proj.totalCashbackUsd)}（单利年化 ${proj.estAprPct}%）。`
+      : `${item.operator} ${item.hardware} with ${fmtCompact(item.insurance?.propertyLimitUsd || 0)} Loss Payee lien; $10K projects ${money(proj.totalCashbackUsd)} total return (${proj.estAprPct}% simple APR).`;
+    return { score, badge, thesis, tone: isVerified ? 'buy' : 'neutral' };
+  }
+
+  const pr = computePoolPricing(item, stressRatio);
+  const netRet = pr.buyPer1000 > 0 ? Number((((1000 - pr.buyPer1000) / pr.buyPer1000) * 100).toFixed(1)) : 0;
+  const zeroLossDrop = (20 + netRet).toFixed(1);
+  const paused = pr.riskState === 'AI_RISK_PAUSE';
+  const mrrBonus = item.mrr >= 100000 ? 10 : item.mrr >= 40000 ? 6 : 2;
+  const termBonus = pr.t <= 10 ? 5 : 2;
+  const score = paused ? 48 : clamp(Math.round(76 + mrrBonus + termBonus + Math.min(5, netRet * 0.35)), 72, 96);
+  const badge = paused
+    ? isZh
+      ? `AI ${score} · 熔断停盘`
+      : `AI ${score} · Halted`
+    : score >= 90
+      ? isZh
+        ? `AI ${score} · 建议 Buy`
+        : `AI ${score} · Buy Signal`
+      : isZh
+        ? `AI ${score} · 首损稳健`
+        : `AI ${score} · Buffered`;
+  const thesis = paused
+    ? isZh
+      ? `营收跌破 -40% 阈值，Twin AI 已自动触发熔断停盘并冻结新增 Buy，优先保护存量回款。`
+      : `Revenue breached -40% circuit breaker; Twin AI froze new Buy fills to protect existing holders.`
+    : isZh
+      ? `月收 ${amt(item.mrr)} · ${pr.t}m 回款，当前 Buy $${pr.buyPer1000}（净赚 +${netRet}%）；叠加 20% 首损后回款缺口达 -${zeroLossDrop}% 仍不亏本金。`
+      : `MRR ${amt(item.mrr)} over ${pr.t}m at Buy $${pr.buyPer1000} (+${netRet}%); 20% first-loss buffer protects principal down to -${zeroLossDrop}%.`;
+  return { score, badge, thesis, tone: paused ? 'sell' : score >= 90 ? 'buy' : 'neutral' };
+}
+
+export function runTwinAiQuery(rawText, st) {
+  const isZh = st.lang === 'zh';
+  const q = String(rawText || '').trim();
+  const qLow = q.toLowerCase();
+  const cashRows = buildCashflowRows(st.projects)
+    .map((r) => ({ ...r, ai: computeAiAssetSignal(r, isZh) }))
+    .sort((a, b) => b.ai.score - a.ai.score);
+  const gpuRows = buildComputeRows()
+    .map((r) => ({ ...r, ai: computeAiAssetSignal(r, isZh) }))
+    .sort((a, b) => b.ai.score - a.ai.score);
+  const twinName = getEffectiveTwin(st)?.name || 'Twin AI';
+
+  // 1. Phala Profit-Share vs Lease comparison
+  if (/phala|b300|nvl72|利润|租赁|算力|gpu|lease/i.test(qLow) && !/组合|配置|分散|alloc/i.test(qLow)) {
+    const b300 = gpuRows.find((p) => p.id === 'phala-b300-fleet') || gpuRows[0];
+    const nvl = gpuRows.find((p) => p.id === 'phala-rubin-nvl72') || gpuRows[1] || b300;
+    const ps50 = computeGpuLoanProjection(b300, 10000, 'profit_share', 50);
+    const lease = computeGpuLoanProjection(nvl, 10000, 'lease', 50);
+    return {
+      kind: 'compare_gpu',
+      title: isZh ? `${twinName} 研判 · Phala 利润分成 70% vs 36期固定租赁` : `${twinName} · Phala Profit-Share vs 36m Lease`,
+      summary: isZh
+        ? `按 $10,000 本金测算：Phala B300 利润分成（50% 残值）预计每季分红 ${money(ps50.quarterlyPayoutUsd)} + 退出回收 ${money(ps50.exitSettlementUsd)} = 合计 ${money(ps50.totalCashbackUsd)}；Vera Rubin NVL72 36 期租赁每月固定回款 ${money(lease.monthlyPayoutUsd)}，合计 ${money(lease.totalCashbackUsd)}（1.20×，波动最低）。`
+        : `On $10,000: B300 Profit-Share (50% residual) totals ${money(ps50.totalCashbackUsd)} (${money(ps50.quarterlyPayoutUsd)}/Q); NVL72 36m Lease pays fixed ${money(lease.monthlyPayoutUsd)}/mo totaling ${money(lease.totalCashbackUsd)} (1.20x).`,
+      items: [
+        {
+          label: isZh ? 'Phala · DGX B300（70% 利润分成）' : 'Phala · DGX B300 (70% Profit-Share)',
+          meta: isZh ? `AI ${b300.ai.score} · 季分 ${money(ps50.quarterlyPayoutUsd)} · 残值退出 ${money(ps50.exitSettlementUsd)}` : `AI ${b300.ai.score} · ${money(ps50.quarterlyPayoutUsd)}/Q`,
+          href: `#gpu/${encodeURIComponent(b300.id)}`,
+        },
+        {
+          label: isZh ? 'Phala · Vera Rubin NVL72（36期租赁）' : 'Phala · Vera Rubin NVL72 (36m Lease)',
+          meta: isZh ? `AI ${nvl.ai.score} · 月付 ${money(lease.monthlyPayoutUsd)} · Loss Payee $34M` : `AI ${nvl.ai.score} · ${money(lease.monthlyPayoutUsd)}/mo`,
+          href: `#gpu/${encodeURIComponent(nvl.id)}`,
+        },
+      ],
+      execPlan: [
+        { tab: 'gpu', id: b300.id, name: b300.code, amount: 5000, mode: 'profit_share' },
+        { tab: 'gpu', id: nvl.id, name: nvl.code, amount: 5000, mode: 'lease' },
+      ],
+    };
+  }
+
+  // 2. Full-market -40% stress test & circuit breaker diagnostics
+  if (/压力|40%|风险|预警|首损|熔断|stress|risk/i.test(qLow)) {
+    const top3 = cashRows.slice(0, 3);
+    return {
+      kind: 'stress_scan',
+      title: isZh ? `${twinName} 全盘风控扫描 · -40% 营收压力与 20% 首损验算` : `${twinName} Risk Scan · -40% Shock & 20% First-Loss`,
+      summary: isZh
+        ? `已对全部 ${cashRows.length} 个现金流池执行 -20% / -40% 压力验算：20% 缺口内所有池均由首损缓冲 100% 吸收（买方本金零损）；当月收偏离 ≤ -40% 时，AI 自动熔断冻结新增 Buy。以下 3 个标的抗跌安全边际最高：`
+        : `Stress-tested all ${cashRows.length} cashflow pools: 20% first-loss fully absorbs up to -20% shortfall; <= -40% triggers AI circuit breaker. Top resilient pools:`,
+      items: top3.map((r) => ({
+        label: `${r.name} (${r.sub})`,
+        meta: isZh
+          ? `月收 ${amt(r.mrr)} · 零亏容错 -${(20 + r.netReturnPct).toFixed(1)}% · Buy $${r.buyPer1000}`
+          : `MRR ${amt(r.mrr)} · Zero-loss down to -${(20 + r.netReturnPct).toFixed(1)}%`,
+        href: `#cash/${encodeURIComponent(r.id)}`,
+      })),
+      execPlan: top3.slice(0, 1).map((r) => ({ tab: 'cash', id: r.id, name: r.name, amount: 5000 })),
+    };
+  }
+
+  // 3. Multi-asset portfolio allocation ($10,000 cashflow + GPU debt)
+  if (/配置|组合|分散|买|buy|10000|10,000|1万|5000|alloc/i.test(qLow)) {
+    const kMatch = q.match(/\$?\s*(\d+(?:\.\d+)?)\s*[kK]\b/);
+    const bigMatch = q.match(/\$?\s*(\d{1,3}(?:,\d{3})+|\d{4,7})\b/);
+    let budget = 10000;
+    if (kMatch) budget = Math.round(Number(kMatch[1]) * 1000);
+    else if (bigMatch) budget = Math.round(Number(bigMatch[1].replace(/,/g, '')));
+    budget = clamp(Math.round(budget / 1000) * 1000, 2000, 25000);
+    const cashAmt = Math.max(1000, Math.floor(budget / 2000) * 1000);
+    const gpuAmt = Math.max(1000, budget - cashAmt);
+    const bestCash = cashRows[0];
+    const bestGpu = gpuRows[0];
+
+    return {
+      kind: 'allocate',
+      title: isZh ? `${twinName} 跨品类组合建议 · ${money(budget)}（现金流 + 算力债）` : `${twinName} Cross-Asset Plan · ${money(budget)}`,
+      summary: isZh
+        ? `按风险收益比最优分配 ${money(budget)}：50% 买入高月收现金流池 ${bestCash.name}（Buy $${bestCash.buyPer1000} · 20% 首损保护），50% 配置实盘算力债 ${bestGpu.code}（Loss Payee 保险第一顺位）。点击下方按钮可由 Twin 一键模拟成交。`
+        : `Optimal ${money(budget)} split: 50% ${bestCash.name} cashflow (20% first-loss) + 50% ${bestGpu.code} insured GPU debt. Click below for 1-click Twin execution.`,
+      items: [
+        {
+          label: `Buy ${bestCash.name} · ${money(cashAmt)}`,
+          meta: isZh ? `${bestCash.ai.badge} · 月收 ${amt(bestCash.mrr)} · 净赚 +${bestCash.netReturnPct}%` : `${bestCash.ai.badge} · +${bestCash.netReturnPct}%`,
+          href: `#cash/${encodeURIComponent(bestCash.id)}`,
+        },
+        {
+          label: `Buy ${bestGpu.nameZh} · ${money(gpuAmt)}`,
+          meta: isZh ? `${bestGpu.ai.badge} · 年化 ${pct(bestGpu.aprLow, 1)}–${pct(bestGpu.aprHigh, 1)}` : `${bestGpu.ai.badge}`,
+          href: `#gpu/${encodeURIComponent(bestGpu.id)}`,
+        },
+      ],
+      execPlan: [
+        { tab: 'cash', id: bestCash.id, name: bestCash.name, amount: cashAmt },
+        { tab: 'gpu', id: bestGpu.id, name: bestGpu.code, amount: gpuAmt, mode: bestGpu.defaultMode || 'profit_share' },
+      ],
+    };
+  }
+
+  // 4. Default: AI Top 3 Leaderboard Scan
+  const picks = [cashRows[0], cashRows[1], gpuRows[0]].filter(Boolean);
+  return {
+    kind: 'top_scan',
+    title: isZh ? `${twinName} 全市场扫描 · AI 综合评分 Top 3 标的` : `${twinName} Market Scan · Top 3 AI-Rated Pools`,
+    summary: isZh
+      ? `已实时核验 ${cashRows.length} 个现金流池与 ${gpuRows.length} 个算力借贷池，按「月收覆盖度 + 首损安全边际 + 抵押保险顺位」筛出当前最高性价比 Top 3：`
+      : `Scanned ${cashRows.length} cashflow pools and ${gpuRows.length} compute debt facilities by revenue coverage, first-loss safety, and insured lien:`,
+    items: picks.map((p) => ({
+      label: p.gpu ? (isZh ? p.nameZh : p.nameEn) : `${p.name} (${p.sub})`,
+      meta: p.gpu
+        ? `${p.ai.badge} · ${pct(p.aprLow, 1)}–${pct(p.aprHigh, 1)} · Loss Payee ${fmtCompact(p.insurance.propertyLimitUsd)}`
+        : `${p.ai.badge} · Buy $${p.buyPer1000} · +${p.netReturnPct}%`,
+      href: `#${p.gpu ? 'gpu' : 'cash'}/${encodeURIComponent(p.id)}`,
+    })),
+    execPlan: [
+      { tab: 'cash', id: cashRows[0].id, name: cashRows[0].name, amount: 5000 },
+    ],
+  };
+}
+
+function renderHomeTwinCommandBar(st) {
+  const isZh = st.lang === 'zh';
+  const t = (zh, en) => (isZh ? zh : en);
+  const twin = getEffectiveTwin(st);
+  const isManaged = st.execMode === 'managed';
+  const riskLabels = {
+    conservative: t('稳健', 'Conservative'),
+    balanced: t('平衡', 'Balanced'),
+    growth: t('进取', 'Growth'),
+  };
+
+  const chips = [
+    [t('扫描 AI 评级 Top 3', 'Scan Top 3 AI Pools'), t('✦ 扫描 AI 评级 Top 3', '✦ Scan AI Top 3')],
+    [t('对比 Phala B300 利润分成 vs 36期租赁', 'Compare Phala Profit-Share vs 36m Lease'), t('✦ 对比 Phala 利润分成 vs 36期租赁', '✦ Phala Profit-Share vs Lease')],
+    [t('帮我配置 $10,000 现金流 + 算力债组合', 'Allocate $10,000 Cashflow + GPU Debt'), t('✦ 一键配 $10,000 现金流 + 算力债', '✦ Allocate $10K Mix')],
+    [t('全盘 -40% 营收压力测试与风险预警', 'Run -40% Market Stress & Risk Scan'), t('✦ 全盘 -40% 压力测试与风控预警', '✦ -40% Stress Scan')],
+  ];
+
+  const res = st.homeAiResult;
+
+  return `
+    <section class="v17-ai-bar" aria-label="Twin AI Command Center">
+      <div class="v17-ai-top">
+        <div class="v17-ai-id">
+          ${
+            twin
+              ? `
+            <span class="v17-twin-badge">
+              <i class="twin-live-dot"></i>
+              <b>${esc(twin.name)}</b>
+              <em>${esc(riskLabels[twin.riskTier] || riskLabels.balanced)}</em>
+            </span>
+            <span class="v17-ai-pulse">
+              ${isManaged ? t('⚡ 托管自动巡航中', '⚡ Managed Auto-Scan') : t('✦ AI 研判在线', '✦ Twin AI Online')}
+              · <span class="num">${money(st.balanceUsd)} USD</span>
+              · ${t(`盯盘 ${st.projects.length} 现金流池 + ${COMPUTE_POOLS.length} 算力池`, `Watching ${st.projects.length} cashflow + ${COMPUTE_POOLS.length} GPU pools`)}
+            </span>`
+              : `
+            <form class="v17-inline-reg" id="v17HomeTwinForm">
+              <span class="v17-unreg-tag">○ ${t('未激活 Twin', 'Twin Inactive')}</span>
+              <input id="v17HomeTwinName" type="text" maxlength="32" value="${esc(st.twinNameDraft)}" placeholder="${t('3 秒命名你的 Twin（如 sepera.twin）', 'Name your Twin (e.g. sepera.twin)')}" autocomplete="off" />
+              <button type="submit" class="solid v17-reg-btn">${t('激活 Twin', 'Activate Twin')}</button>
+            </form>`
+          }
+        </div>
+        <div class="v17-ai-modes">
+          <div class="v17-mode-pill" role="tablist">
+            <button type="button" data-a="exec-mode" data-v="managed" class="${isManaged ? 'active' : ''}">${t('托管', 'Managed')}</button>
+            <button type="button" data-a="exec-mode" data-v="confirm" class="${!isManaged ? 'active' : ''}">${t('确认', 'Confirm')}</button>
+          </div>
+          ${
+            isManaged && twin
+              ? `<button type="button" class="v17-auto-run-btn" data-a="twin-auto-run">⚡ ${t('自动执行 1 笔', 'Auto-Trade 1')}</button>`
+              : ''
+          }
+        </div>
+      </div>
+
+      <form class="v17-ai-form" id="v17HomeAiForm">
+        <span class="v17-ai-glyph">✦</span>
+        <input id="v17HomeAiInput" type="text" value="${esc(st.homeAiDraft)}" placeholder="${t('向你的 Twin 下达指令：筛选高收益池、对比 Phala 算力方案、配置 $10,000 组合或执行 -40% 压力测试…', 'Ask your Twin to scan top pools, compare Phala GPU structures, allocate $10,000, or run -40% stress tests…')}" autocomplete="off" />
+        <button type="submit" class="solid v17-ai-send">${t('Twin 研判 →', 'Ask Twin →')}</button>
+      </form>
+
+      <div class="v17-ai-chips">
+        ${chips.map(([prompt, label]) => `<button type="button" data-a="ai-chip" data-v="${esc(prompt)}">${esc(label)}</button>`).join('')}
+      </div>
+
+      ${
+        res
+          ? `<div class="v17-ai-result">
+              <div class="v17-ai-res-head">
+                <b>✦ ${esc(res.title)}</b>
+                <button type="button" class="v17-ai-close" data-a="ai-close">${t('收起 ✕', 'Close ✕')}</button>
+              </div>
+              <p class="v17-ai-res-sum">${esc(res.summary)}</p>
+              <div class="v17-ai-res-list">
+                ${res.items
+                  .map(
+                    (it) => `
+                  <a class="v17-ai-res-row" href="${esc(it.href)}">
+                    <div>
+                      <b>${esc(it.label)}</b>
+                      <small>${esc(it.meta)}</small>
+                    </div>
+                    <span class="v17-ai-go">${t('查看详情', 'Inspect')} →</span>
+                  </a>`
+                  )
+                  .join('')}
+              </div>
+              ${
+                res.execPlan?.length
+                  ? `<div class="v17-ai-res-foot">
+                      <button type="button" class="solid v17-ai-exec-btn" data-a="ai-exec-plan">⚡ ${t(`由 ${twin ? twin.name : 'Twin'} 一键模拟执行上述方案`, `Execute Plan via ${twin ? twin.name : 'Twin'}`)}</button>
+                      <small>${t('模拟账户即时写入持仓与成交记录 · 随时可 Sell 退出', 'Instant simulation fill into positions & ledger')}</small>
+                    </div>`
+                  : ''
+              }
+            </div>`
+          : ''
+      }
+      ${st.notice && !st.selectedId ? `<div class="dock-notice is-${st.noticeTone}" style="margin-top:10px;" role="status">${esc(st.notice)}</div>` : ''}
+    </section>`;
+}
+
 export function buildCashflowRows(projects) {
   return (projects || []).map((p) => {
     const q = computePoolPricing(p, 1.0);
@@ -285,6 +569,7 @@ function renderTopbar(st) {
   const isZh = st.lang === 'zh';
   const t = (zh, en) => (isZh ? zh : en);
   const isDark = st.theme === 'dark';
+  const twin = getEffectiveTwin(st);
 
   return `
     <header class="v16-header">
@@ -301,6 +586,11 @@ function renderTopbar(st) {
         </div>
 
         <div class="v16-top-right">
+          <button type="button" class="v17-top-twin ${twin ? 'is-live' : ''}" data-a="focus-twin" title="${t('定位到 Twin AI 指令与身份状态', 'Focus Twin AI Command')}">
+            <i class="${twin ? 'twin-live-dot' : 'twin-idle-dot-dark'}"></i>
+            <span>${twin ? esc(twin.name) : t('激活 Twin', 'Activate Twin')}</span>
+            ${twin && st.execMode === 'managed' ? '<em>AUTO</em>' : ''}
+          </button>
           <a href="#mcp" data-nav="mcp" class="v16-mcp-link ${st.tab === 'mcp' ? 'active' : ''}" title="${t('Loka MCP 独立交易插件中心', 'Loka MCP Plugin Hub')}">
             <span class="mcp-glyph">&gt;_</span>
             <span>MCP</span>
@@ -378,6 +668,7 @@ function renderCashflowLeaderboardPage(st) {
   ].slice(0, 5);
 
   return `
+    ${renderHomeTwinCommandBar(st)}
     <div class="v16-page-head">
       <div>
         <div class="v16-eyebrow">LOKA &nbsp;/&nbsp; CASHFLOW TRADING</div>
@@ -446,7 +737,10 @@ function renderCashflowLeaderboardPage(st) {
             <div class="v16-asset-cell">
               ${renderMark(r)}
               <div class="v16-asset-meta">
-                <b>${esc(r.name)}</b>
+                <div class="v16-title-line">
+                  <b>${esc(r.name)}</b>
+                  <span class="v17-ai-tag is-${computeAiAssetSignal(r, isZh).tone}">${esc(computeAiAssetSignal(r, isZh).badge)}</span>
+                </div>
                 <small>${esc(r.sub)} · ${esc(r.category || 'SaaS')} · ${esc(r.date || '—')}</small>
               </div>
             </div>
@@ -570,6 +864,7 @@ function renderComputeLeaderboardPage(st) {
     });
 
   return `
+    ${renderHomeTwinCommandBar(st)}
     <div class="v16-page-head">
       <div>
         <div class="v16-eyebrow">LOKA &nbsp;/&nbsp; DATA CENTER &amp; GPU COMPUTE DEBT</div>
@@ -643,6 +938,7 @@ function renderComputeLeaderboardPage(st) {
                   <span class="v16-tier-badge ${r.listingTier === 'verified' ? 'is-verified' : 'is-bench'}">
                     ${r.listingTier === 'verified' ? t('● 实盘结构', '● Verified') : t('◐ 基准演练', '◐ Benchmark')}
                   </span>
+                  <span class="v17-ai-tag is-${computeAiAssetSignal(r, isZh).tone}">${esc(computeAiAssetSignal(r, isZh).badge)}</span>
                 </div>
                 <small>${esc(r.hardware)} · ${esc(r.colocation?.site || '')}</small>
               </div>
@@ -1188,7 +1484,8 @@ function renderTwinExecutionDock(st, item) {
         <button type="submit" class="solid dock-reg-submit">${t('注册并激活 Twin', 'Register & Activate Twin')}</button>
       </form>`;
 
-  // Zone B: Exact "托管" next to "确认"
+  // Zone B: Exact "托管" next to "确认" + Always-Visible Twin AI Underwriting & Copilot
+  const aiSig = computeAiAssetSignal(item, isZh, st.stressRatio, st.residualPct);
   const zoneBHtml = `
     <div class="dock-mode-tabs" role="tablist">
       <button type="button" data-a="exec-mode" data-v="managed" class="${isManaged ? 'active' : ''}">
@@ -1199,6 +1496,18 @@ function renderTwinExecutionDock(st, item) {
         <span>${t('确认', 'Confirm')}</span>
       </button>
     </div>
+    <div class="dock-ai-card" id="v17DockAiCard">
+      <div class="dock-ai-head">
+        <span class="v17-ai-tag is-${aiSig.tone}">✦ ${esc(twin ? twin.name : 'Twin AI')} · ${aiSig.score}/100</span>
+        <button type="button" class="dock-ai-fill-btn" data-a="ai-fill-size">${t('AI 填最优金额', 'AI Optimal Size')}</button>
+      </div>
+      <p class="dock-ai-thesis">${esc(aiSig.thesis)}</p>
+      <form class="dock-cmd-form" id="v17DockAskForm">
+        <input id="v17DockAskInput" type="text" value="${esc(st.dockAiDraft)}" placeholder="${t('问 Twin：安全吗？/ 跌30%亏吗？/ 对比租赁…', 'Ask Twin: Is it safe? / Stress test?…')}" autocomplete="off" />
+        <button type="submit">${t('问 Twin', 'Ask')}</button>
+      </form>
+      ${st.dockAiAnswer ? `<div class="dock-ai-ans">${esc(st.dockAiAnswer)}</div>` : ''}
+    </div>
     ${
       isManaged && twin
         ? `<div class="dock-managed-card">
@@ -1207,7 +1516,10 @@ function renderTwinExecutionDock(st, item) {
                 <b>${esc(twin.name)} · ${t('托管策略运行中', 'Managed Policy Active')}</b>
                 <small>${t(`单笔上限 ${money(st.managedCapUsd)} · -40% 自动熔断`, `Cap ${money(st.managedCapUsd)} · -40% Circuit Breaker`)}</small>
               </div>
-              <button type="button" class="dock-kill-btn" data-a="kill-managed">${t('急停', 'STOP')}</button>
+              <div class="dock-mc-btns">
+                <button type="button" class="dock-auto-btn" data-a="twin-auto-run">⚡ ${t('自动执行', 'Auto')}</button>
+                <button type="button" class="dock-kill-btn" data-a="kill-managed">${t('急停', 'STOP')}</button>
+              </div>
             </div>
             <form class="dock-cmd-form" id="v16ManagedCmdForm">
               <input id="v16ManagedCmd" type="text" value="${esc(st.managedCmdDraft)}" placeholder="${isGpu ? t('如：残值 ≥50% 自动 Buy $5,000', 'e.g. Buy $5,000 at >=50% residual') : t(`如：跌到 $${Math.max(600, (pr?.buyPer1000 || 900) - 20)} 自动 Buy $3,000`, 'e.g. Buy $3,000 <= 880')}" autocomplete="off" />
@@ -1926,12 +2238,208 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         draw();
         return;
       }
+      if (a === 'focus-twin') {
+        if (state.tab === 'mcp') {
+          location.hash = '#cash';
+          return;
+        }
+        const target =
+          document.getElementById('v17HomeTwinName') ||
+          document.getElementById('v17HomeAiInput') ||
+          document.getElementById('v16TwinName') ||
+          document.getElementById('v17DockAskInput');
+        if (target) {
+          target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          target.focus();
+        }
+        return;
+      }
+      if (a === 'ai-chip') {
+        state.homeAiDraft = v || '';
+        state.homeAiResult = runTwinAiQuery(v || '', state);
+        state.notice = '';
+        draw();
+        return;
+      }
+      if (a === 'ai-close') {
+        state.homeAiResult = null;
+        draw();
+        return;
+      }
+      if (a === 'ai-exec-plan') {
+        const isZh = state.lang === 'zh';
+        const twin = getEffectiveTwin(state);
+        if (!twin) {
+          state.notice = isZh ? '请先在上方 3 秒输入 Twin 名称并点击「激活 Twin」，再由 Twin 一键执行' : 'Activate your Twin above first to execute the plan';
+          state.noticeTone = 'warn';
+          draw();
+          document.getElementById('v17HomeTwinName')?.focus();
+          return;
+        }
+        const plan = state.homeAiResult?.execPlan || [];
+        let filledCount = 0;
+        let totalSpent = 0;
+        for (const step of plan) {
+          if (step.tab === 'gpu') {
+            const pool = buildComputeRows().find((p) => p.id === step.id);
+            if (!pool || step.amount > state.balanceUsd) continue;
+            const mode = step.mode || pool.defaultMode || 'profit_share';
+            const proj = computeGpuLoanProjection(pool, step.amount, mode, 50);
+            state.balanceUsd -= step.amount;
+            totalSpent += step.amount;
+            const key = `gpu:${pool.id}:${mode}`;
+            let pos = state.positions.find((p) => p.key === key);
+            if (!pos) {
+              pos = {
+                key,
+                href: `#gpu/${encodeURIComponent(pool.id)}`,
+                name: isZh ? pool.nameZh : pool.nameEn,
+                tag: mode === 'profit_share' ? '70% Profit' : `${pool.tenorMonths}m Lease`,
+                units: 0,
+                mode,
+              };
+              state.positions.unshift(pos);
+            }
+            pos.units += step.amount;
+            state.fills.unshift({
+              id: makeId('FL'),
+              ts: nowClock(),
+              assetName: pool.code,
+              side: 'buy',
+              priceLabel: `${proj.estAprPct}% APR`,
+              notionalUsd: step.amount,
+              actor: twin.name,
+              href: `#gpu/${encodeURIComponent(pool.id)}`,
+            });
+            filledCount += 1;
+          } else {
+            const asset = buildCashflowRows(state.projects).find((p) => p.id === step.id);
+            if (!asset) continue;
+            const pay = Math.round((asset.buyPer1000 * step.amount) / 1000);
+            if (pay > state.balanceUsd) continue;
+            state.balanceUsd -= pay;
+            totalSpent += pay;
+            const key = `cash:${asset.id}`;
+            let pos = state.positions.find((p) => p.key === key);
+            if (!pos) {
+              pos = {
+                key,
+                href: `#cash/${encodeURIComponent(asset.id)}`,
+                name: asset.name,
+                tag: 'Cashflow',
+                units: 0,
+                mode: 'market',
+              };
+              state.positions.unshift(pos);
+            }
+            pos.units += step.amount;
+            state.fills.unshift({
+              id: makeId('FL'),
+              ts: nowClock(),
+              assetName: asset.name,
+              side: 'buy',
+              priceLabel: `$${asset.buyPer1000}`,
+              notionalUsd: pay,
+              actor: twin.name,
+              href: `#cash/${encodeURIComponent(asset.id)}`,
+            });
+            filledCount += 1;
+          }
+        }
+        if (filledCount > 0) {
+          state.notice = isZh
+            ? `⚡ ${twin.name} 已按 AI 方案自动模拟成交 ${filledCount} 笔（合计 ${money(totalSpent)}），已写入持仓与近期成交流！`
+            : `⚡ ${twin.name} executed ${filledCount} simulated fills (${money(totalSpent)}) into portfolio.`;
+          state.noticeTone = 'ok';
+          persistLocal();
+        } else {
+          state.notice = isZh ? '模拟余额不足，请先进入任意标的点击顶部 +加资' : 'Insufficient simulated balance';
+          state.noticeTone = 'warn';
+        }
+        draw();
+        return;
+      }
+      if (a === 'twin-auto-run') {
+        const isZh = state.lang === 'zh';
+        const twin = getEffectiveTwin(state);
+        if (!twin) {
+          state.twinPromptHighlight = true;
+          state.notice = isZh ? '请先 3 秒激活 Twin 再运行托管自动交易' : 'Activate Twin first';
+          state.noticeTone = 'warn';
+          draw();
+          return;
+        }
+        const cur = currentAsset();
+        const target =
+          cur ||
+          (state.tab === 'gpu'
+            ? buildComputeRows().sort((a1, b1) => computeAiAssetSignal(b1, isZh).score - computeAiAssetSignal(a1, isZh).score)[0]
+            : buildCashflowRows(state.projects).sort((a1, b1) => computeAiAssetSignal(b1, isZh).score - computeAiAssetSignal(a1, isZh).score)[0]);
+        if (!target) return;
+        const autoAmt = Math.min(state.managedCapUsd, target.gpu ? 5000 : 3000);
+        const pay = target.gpu ? autoAmt : Math.round((target.buyPer1000 * autoAmt) / 1000);
+        if (pay > state.balanceUsd) {
+          state.notice = isZh ? '余额不足，请点击 +加资 后重试托管执行' : 'Insufficient balance for auto-trade';
+          state.noticeTone = 'warn';
+          draw();
+          return;
+        }
+        state.balanceUsd -= pay;
+        const mode = target.gpu ? target.defaultMode || 'profit_share' : 'market';
+        const key = target.gpu ? `gpu:${target.id}:${mode}` : `cash:${target.id}`;
+        let pos = state.positions.find((p) => p.key === key);
+        if (!pos) {
+          pos = {
+            key,
+            href: `#${target.gpu ? 'gpu' : 'cash'}/${encodeURIComponent(target.id)}`,
+            name: target.gpu ? (isZh ? target.nameZh : target.nameEn) : target.name,
+            tag: target.gpu ? (mode === 'profit_share' ? '70% Profit' : `${target.tenorMonths}m Lease`) : 'Cashflow',
+            units: 0,
+            mode,
+          };
+          state.positions.unshift(pos);
+        }
+        pos.units += autoAmt;
+        state.fills.unshift({
+          id: makeId('FL'),
+          ts: nowClock(),
+          assetName: target.gpu ? target.code : target.name,
+          side: 'buy',
+          priceLabel: target.gpu ? `${pct(target.aprLow, 1)} APR` : `$${target.buyPer1000}`,
+          notionalUsd: pay,
+          actor: `${twin.name} (AUTO)`,
+          href: `#${target.gpu ? 'gpu' : 'cash'}/${encodeURIComponent(target.id)}`,
+        });
+        state.ledgerTab = 'positions';
+        state.notice = isZh
+          ? `⚡ ${twin.name} 托管自动执行成功：Buy ${target.gpu ? target.code : target.name} · ${money(pay)}（单笔护栏内）`
+          : `⚡ ${twin.name} auto-filled Buy ${target.gpu ? target.code : target.name} (${money(pay)})`;
+        state.noticeTone = 'ok';
+        persistLocal();
+        draw();
+        return;
+      }
+      if (a === 'ai-fill-size') {
+        const twin = getEffectiveTwin(state);
+        const tier = twin?.riskTier || 'balanced';
+        const pctMap = { conservative: 0.08, balanced: 0.14, growth: 0.22 };
+        const raw = Math.round((state.balanceUsd * (pctMap[tier] || 0.14)) / 1000) * 1000;
+        const opt = clamp(raw, 1000, Math.min(state.managedCapUsd, 25000));
+        state.amount = opt;
+        state.amountDraft = String(opt);
+        state.review = false;
+        state.dockAiAnswer = state.lang === 'zh'
+          ? `已按「${tier === 'conservative' ? '稳健' : tier === 'growth' ? '进取' : '平衡'}」风险档与当前余额，自动填入最优单笔面值 ${money(opt)}。`
+          : `Filled optimal size ${money(opt)} for ${tier} risk profile.`;
+        draw();
+        return;
+      }
       if (a === 'exec-mode') {
         if (v === 'managed' && !getEffectiveTwin(state)) {
           state.twinPromptHighlight = true;
           state.notice = state.lang === 'zh' ? '开启「托管」模式前，请先 3 秒注册 Twin 名称' : 'Register your Twin above to enable Managed mode';
           state.noticeTone = 'warn';
-          draw('v16TwinName');
+          draw(state.selectedId ? 'v16TwinName' : 'v17HomeTwinName');
           return;
         }
         state.execMode = v === 'managed' ? 'managed' : 'confirm';
@@ -2074,10 +2582,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     });
 
     root.addEventListener('submit', (e) => {
-      if (e.target.id === 'v16TwinForm') {
+      if (e.target.id === 'v16TwinForm' || e.target.id === 'v17HomeTwinForm') {
         e.preventDefault();
-        const rawName = (document.getElementById('v16TwinName')?.value || '').trim();
-        const cleanName = rawName || 'alpha.twin';
+        const inputEl = e.target.querySelector('input');
+        const rawName = (inputEl?.value || '').trim();
+        const cleanName = rawName || 'sepera.twin';
         const formatted = cleanName.includes('.') ? cleanName : `${cleanName}.twin`;
         state.twinProfile = {
           name: formatted,
@@ -2087,9 +2596,44 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         state.twinEditOpen = false;
         state.twinPromptHighlight = false;
         state.twinNameDraft = formatted;
-        state.notice = state.lang === 'zh' ? `✓ Twin「${formatted}」已激活，可随时切换托管或确认下单` : `✓ Twin "${formatted}" activated`;
+        state.notice = state.lang === 'zh' ? `✓ Twin「${formatted}」已激活，现可使用 AI 研判、一键执行与托管模式` : `✓ Twin "${formatted}" activated`;
         state.noticeTone = 'ok';
         persistLocal();
+        draw();
+      } else if (e.target.id === 'v17HomeAiForm') {
+        e.preventDefault();
+        const txt = (document.getElementById('v17HomeAiInput')?.value || '').trim();
+        state.homeAiDraft = txt;
+        state.homeAiResult = runTwinAiQuery(txt || '扫描 AI 评级 Top 3', state);
+        state.notice = '';
+        draw();
+      } else if (e.target.id === 'v17DockAskForm') {
+        e.preventDefault();
+        const txt = (document.getElementById('v17DockAskInput')?.value || '').trim();
+        const item = currentAsset();
+        if (!txt || !item) return;
+        const isZh = state.lang === 'zh';
+        const sig = computeAiAssetSignal(item, isZh, state.stressRatio, state.residualPct);
+        if (item.gpu) {
+          const ps = computeGpuLoanProjection(item, 10000, 'profit_share', state.residualPct);
+          const ls = computeGpuLoanProjection(item, 10000, 'lease', state.residualPct);
+          state.dockAiAnswer = /租|lease|对比/i.test(txt)
+            ? isZh
+              ? `按 $10K 对比：利润分成 70%（${state.residualPct}% 残值）预计总回款 ${money(ps.totalCashbackUsd)}；固定月租 ${item.tenorMonths} 期每月固定 ${money(ls.monthlyPayoutUsd)}（总 ${money(ls.totalCashbackUsd)}），追求确定现金流选固定月租，看涨算力残值选利润分成。`
+              : `On $10K: Profit-Share returns ${money(ps.totalCashbackUsd)} vs Fixed Lease ${money(ls.totalCashbackUsd)} (${money(ls.monthlyPayoutUsd)}/mo).`
+            : isZh
+              ? `${sig.thesis} 财产险 ${fmtCompact(item.insurance.propertyLimitUsd)} + 营业中断险 ${fmtCompact(item.insurance.businessIncomeLimitUsd)} 均为第一顺位赔付。`
+              : `${sig.thesis} Insured ${fmtCompact(item.insurance.propertyLimitUsd)} Loss Payee.`;
+        } else {
+          const wf = computeWaterfallScenarios(item, state.stressRatio, Math.max(1000, Number(state.amount) || 5000));
+          const r30 = wf.rows.find((x) => x.dropPct === 30) || wf.rows[0];
+          state.dockAiAnswer = /跌|30|40|亏|安全|风险|首损/i.test(txt)
+            ? isZh
+              ? `即使回款出现 -30% 缺口，Loka 20% 首损先吸收 ${money(r30.lokaAbsorbed)}，买方最终回收 ${money(r30.buyerPayout)}（净损益 ${r30.netWithLoka >= 0 ? '+' : ''}${money(r30.netWithLoka)}）；若偏离 ≤ -40% 将触发 AI 自动熔断停盘。`
+              : `Even at -30% shortfall, 20% first-loss absorbs ${money(r30.lokaAbsorbed)} -> payout ${money(r30.buyerPayout)}; <= -40% triggers AI halt.`
+            : sig.thesis;
+        }
+        state.dockAiDraft = '';
         draw();
       } else if (e.target.id === 'v16ManagedCmdForm') {
         e.preventDefault();
@@ -2165,8 +2709,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         state.limitBuyPer1000 = e.target.value.trim() === '' || !Number.isFinite(parsed) ? NaN : parsed;
         state.review = false;
         patchSelectors(['#v16DockReceipt', '#v16DockCta']);
-      } else if (id === 'v16TwinName') {
+      } else if (id === 'v16TwinName' || id === 'v17HomeTwinName') {
         state.twinNameDraft = e.target.value;
+      } else if (id === 'v17HomeAiInput') {
+        state.homeAiDraft = e.target.value;
+      } else if (id === 'v17DockAskInput') {
+        state.dockAiDraft = e.target.value;
       } else if (id === 'v16ManagedCmd') {
         state.managedCmdDraft = e.target.value;
       } else if (id === 'v16StressSlider') {
