@@ -2925,6 +2925,354 @@ body {
 }
 
 /* ==========================================================================
+   V18 · AUTONOMOUS AGENT TRADING DESK (Zero Chatboxes · Crisp 2-Column)
+   ========================================================================== */
+.v18-agent-desk {
+  display: grid;
+  grid-template-columns: 1.28fr 1fr;
+  border-top: 1.5px solid var(--ink-primary);
+  border-bottom: 1px solid var(--line-default);
+  background: var(--bg-surface);
+  margin-bottom: 24px;
+}
+
+.v18-agent-left {
+  padding: 16px 20px 16px 0;
+  border-right: 1px solid var(--line-default);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.v18-agent-right {
+  padding: 16px 0 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.v18-desk-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.v18-desk-id,
+.v18-desk-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.v18-start-btn {
+  height: 32px;
+  padding: 0 14px;
+  font-size: 12.5px;
+  letter-spacing: 0.01em;
+}
+
+.v18-ctrl-btn {
+  height: 30px;
+  padding: 0 11px;
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-primary);
+}
+
+.v18-strat-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.v18-strat-card {
+  text-align: left;
+  padding: 10px 11px;
+  border: 1px solid var(--line-default);
+  border-radius: 4px;
+  background: var(--bg-canvas);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  transition: border-color 110ms ease, background-color 110ms ease;
+}
+
+.v18-strat-card:hover {
+  border-color: var(--line-strong);
+  background: var(--bg-elevated);
+}
+
+.v18-strat-card.active {
+  border-color: var(--ink-primary);
+  box-shadow: inset 0 2px 0 var(--ink-primary);
+  background: var(--bg-elevated);
+}
+
+.v18-strat-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+}
+
+.v18-strat-head b {
+  font-weight: 650;
+}
+
+.v18-strat-card small {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--ink-muted);
+}
+
+.v18-guard-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-top: 10px;
+  border-top: 1px dashed var(--line-default);
+}
+
+.v18-cap-group,
+.v18-dock-caps {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-muted);
+}
+
+.v18-dock-caps {
+  justify-content: space-between;
+}
+
+.v18-cap-seg {
+  display: inline-grid;
+  grid-template-columns: repeat(3, 1fr);
+  border: 1px solid var(--line-default);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.v18-cap-seg button {
+  height: 24px;
+  padding: 0 8px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-secondary);
+}
+
+.v18-cap-seg button + button {
+  border-left: 1px solid var(--line-default);
+}
+
+.v18-cap-seg button.active {
+  background: var(--accent-solid);
+  color: var(--accent-ink);
+}
+
+.v18-telemetry {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+  color: var(--ink-muted);
+}
+
+.v18-telemetry b {
+  color: var(--ink-primary);
+  margin-left: 2px;
+}
+
+.v18-stream-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.v18-stream-head b {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 650;
+  margin-top: 2px;
+}
+
+.v18-scan-btn {
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink-primary);
+  background: var(--bg-canvas);
+}
+
+.v18-scan-btn:hover {
+  background: var(--accent-solid);
+  color: var(--accent-ink);
+  border-color: var(--accent-solid);
+}
+
+.v18-prop-box {
+  padding: 10px 12px;
+  border: 1px solid var(--ink-primary);
+  border-left: 3px solid var(--buy);
+  background: var(--bg-canvas);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.v18-prop-top {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  flex-wrap: wrap;
+}
+
+.v18-prop-box small {
+  font-size: 11px;
+  color: var(--ink-muted);
+}
+
+.v18-prop-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.v18-prop-ok {
+  height: 28px;
+  padding: 0 12px;
+  font-size: 11.5px;
+}
+
+.v18-prop-skip {
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--line-default);
+  border-radius: 3px;
+  font-size: 11.5px;
+  color: var(--ink-muted);
+}
+
+.v18-log-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.v18-log-row {
+  display: grid;
+  grid-template-columns: 58px 46px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 7px;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--line-subtle);
+  font-size: 11.5px;
+}
+
+.v18-log-row:last-child {
+  border-bottom: 0;
+}
+
+.v18-log-ts {
+  color: var(--ink-subtle);
+  font-size: 10.5px;
+}
+
+.v18-log-stage {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  text-align: center;
+  padding: 1px 4px;
+  border-radius: 2px;
+  border: 1px solid var(--line-default);
+  color: var(--ink-secondary);
+}
+
+.v18-log-stage.is-buy {
+  color: var(--buy);
+  border-color: var(--buy-line);
+  background: var(--buy-soft);
+}
+
+.v18-log-stage.is-guard {
+  color: var(--sell);
+  border-color: var(--sell-line);
+  background: var(--sell-soft);
+}
+
+.v18-log-txt {
+  color: var(--ink-secondary);
+  line-height: 1.4;
+}
+
+.v18-copy-btn {
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-primary);
+  white-space: nowrap;
+}
+
+.v18-copy-btn:hover {
+  background: var(--accent-solid);
+  color: var(--accent-ink);
+  border-color: var(--accent-solid);
+}
+
+.dock-agent-run-row {
+  display: flex;
+  gap: 6px;
+}
+
+.dock-agent-go {
+  flex: 1;
+  width: 100%;
+  height: 34px;
+  padding: 0 12px;
+  font-size: 12px;
+}
+
+@media (max-width: 1020px) {
+  .v18-agent-desk {
+    grid-template-columns: 1fr;
+  }
+  .v18-agent-left {
+    padding: 16px 0;
+    border-right: 0;
+    border-bottom: 1px solid var(--line-default);
+  }
+  .v18-agent-right {
+    padding: 16px 0;
+  }
+  .v18-strat-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ==========================================================================
    FOOTER & RESPONSIVE BREAKPOINTS
    ========================================================================== */
 .v16-footer {

@@ -50,11 +50,12 @@ import {
 } from '../match-v12/compute.js';
 import { renderV15App } from '../match-v12/v15-ui.js';
 import {
+  AGENT_STRATEGIES,
+  buildAgentTradeProposal,
   buildV16McpSnippet,
   computeAiAssetSignal,
   createInitialV16State,
   renderV16App,
-  runTwinAiQuery,
 } from '../match-v12/markets.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -504,7 +505,7 @@ test('16. V16 Twin Registration State Machine, Exact 托管|确认 Labels & Buy/
     })
   );
   assert.ok(regHtml.includes('sepera.twin'), 'Dock must display registered Twin name');
-  assert.ok(regHtml.includes('托管策略运行中'), 'Managed mode must display active policy guardrails');
+  assert.ok(regHtml.includes('由 Agent 立即撮合 1 笔') && regHtml.includes('急停'), 'Managed mode must display autonomous Agent execution & kill-switch');
   assert.ok(regHtml.includes('持仓') && regHtml.includes('委托') && regHtml.includes('成交'));
 });
 
@@ -544,31 +545,37 @@ test('18. V16 Red-Team Regression Gate (Waterfall netWithLoka, Helios 1.15x Leas
   assert.equal(heliosDetail.includes('$4.94M'), false, 'Helios must not hardcode $7.60M DGX residual $4.94M');
 });
 
-test('19. V17 First-Screen Twin Identity & AI Native Command Center (Homepage + Detail Dock)', () => {
-  // Homepage unregistered: Twin activation + AI command bar + AI row signals visible immediately on Screen 1
+test('19. V18 Autonomous Agent Trading Desk (Zero Chatboxes, 3 Strategies, Live A2A Stream & Copy-Agent)', () => {
+  assert.equal(AGENT_STRATEGIES.length, 3);
+
+  // Homepage unregistered: zero ugly chatbox, clean Agent Desk + 3 strategy cards + A2A live stream
   const homeUnreg = renderV16App(createInitialV16State({ tab: 'cash', selectedId: '' }));
-  assert.ok(homeUnreg.includes('激活 Twin'));
-  assert.ok(homeUnreg.includes('Twin 研判'));
-  assert.ok(homeUnreg.includes('扫描 AI 评级 Top 3'));
-  assert.ok(/AI \d{2}/.test(homeUnreg), 'Leaderboard rows must display live AI score badges');
+  assert.ok(homeUnreg.includes('激活交易 Agent'));
+  assert.ok(homeUnreg.includes('启动 Agent 自动交易'));
+  assert.ok(homeUnreg.includes('Agent 实时撮合与交易流'));
+  assert.ok(homeUnreg.includes('现金流折价套利') && homeUnreg.includes('算力债收益收割') && homeUnreg.includes('跨品类双引擎轮动'));
+  assert.ok(homeUnreg.includes('复制策略'));
+  assert.equal(homeUnreg.includes('v17HomeAiInput'), false, 'Ugly chatbox must not exist on homepage');
+  assert.equal(homeUnreg.includes('v17DockAskInput'), false, 'Ugly chatbox must not exist in dock');
   assert.equal(homeUnreg.includes('我的分身'), false);
 
-  // Homepage registered: displays registered Twin name right in topbar & AI Command Bar
+  // Registered Twin + Pending Agent Proposal renders 1-click Approve button
   const stReg = createInitialV16State({
     tab: 'cash',
     selectedId: '',
     twinProfile: { name: 'sepera.twin', riskTier: 'balanced' },
   });
-  stReg.homeAiResult = runTwinAiQuery('帮我配置 $10,000 现金流 + 算力债组合', stReg);
-  assert.equal(stReg.homeAiResult.execPlan.length, 2);
+  stReg.pendingProposal = buildAgentTradeProposal(stReg);
+  assert.ok(stReg.pendingProposal && stReg.pendingProposal.payUsd > 0);
   const homeReg = renderV16App(stReg);
   assert.ok(homeReg.includes('sepera.twin'));
-  assert.ok(homeReg.includes('一键模拟执行'));
+  assert.ok(homeReg.includes('批准由 Agent 成交'));
 
-  // Detail dock always shows AI underwriting & Ask Twin even in Confirm mode
+  // Level 2 Detail Dock renders 1-click Agent Approve button in Confirm mode (zero chatbox)
   const detailConfirm = renderV16App(createInitialV16State({ tab: 'cash', selectedId: 'pingo.ai', execMode: 'confirm' }));
-  assert.ok(detailConfirm.includes('AI 填最优金额'));
-  assert.ok(detailConfirm.includes('问 Twin'));
+  assert.ok(detailConfirm.includes('批准 Agent Buy'));
+  assert.ok(detailConfirm.includes('AI 填最优额'));
+  assert.equal(detailConfirm.includes('问 Twin'), false);
   const sig = computeAiAssetSignal(stReg.projects[0], true);
   assert.ok(sig.score >= 72 && sig.score <= 97);
 });
