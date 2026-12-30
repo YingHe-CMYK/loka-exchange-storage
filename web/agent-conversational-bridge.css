@@ -185,8 +185,10 @@
   flex-wrap: wrap;
   align-items: center;
 }
-#app > section:has(a[href="#feed"]),
-#app > section:has(> a[href="#game"]) {
+#app > section:not(.home-foot):has(a[href="#feed"]),
+#app > section:not(.home-foot):has(> a[href="#game"]),
+#app > section:not(.home-foot):has(a[href="/llms.txt"]),
+#app > section:not(.home-foot):has(> .tiles > a[href^="#category/"]) {
   display: none !important;
 }
 body > header > nav:has(#acbAccount) > .navlinks {

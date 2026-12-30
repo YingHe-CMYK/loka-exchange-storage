@@ -170,11 +170,11 @@ export function makeExchangeWorker(privateDetails) {
           {html:true});
       }})
       .on('html', {element(html) {
-        html.append('<link rel="stylesheet" href="/agent-conversational-bridge.css?v=live9">', {html:true});
+        html.append('<link rel="stylesheet" href="/agent-conversational-bridge.css?v=live10">', {html:true});
       }})
       .on('script[src^="/market.js"]', {element(script) {
         script.before('<script src="/exchange-valuation-board.js?v=live9"></script>', {html:true});
-        script.after('<script src="/exchange-valuation-detail.js?v=live9"></script>', {html:true});
+        script.after('<script src="/exchange-valuation-detail.js?v=live10"></script>', {html:true});
       }})
       .transform(response);
   }};

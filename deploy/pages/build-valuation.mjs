@@ -36,8 +36,15 @@ writeFileSync(resolve(out,'exchange-valuation-detail.js'),detail+'\n'+view+`
 const renderUpstreamExchange = render;
 function cleanHomeNonTrustMrrSections() {
   if (location.hash && location.hash !== '#') return;
-  document.querySelectorAll('#app > section').forEach((sec) => {
-    if (sec.querySelector('a[href="#feed"]') || sec.querySelector('a[href="#game"]')) {
+  document.querySelectorAll('#app > section:not(.home-foot)').forEach((sec) => {
+    const h2 = sec.querySelector('h2')?.textContent?.trim() || '';
+    if (
+      sec.querySelector('a[href="#feed"]') ||
+      sec.querySelector('a[href="#game"]') ||
+      sec.querySelector('a[href="/llms.txt"]') ||
+      /^The database of startup revenues$/i.test(h2) ||
+      /^Browse by category$/i.test(h2)
+    ) {
       sec.remove();
     }
   });
