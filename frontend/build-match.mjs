@@ -11,6 +11,7 @@ const parts = [
   'web/match-v12/swarm.js',
   'web/match-v12/charts.js',
   'web/match-v12/arena.js',
+  'web/match-v12/frontstage.js',
   'web/match-v12/modals.js',
   'web/match-v12/main.js',
 ];

@@ -40,6 +40,7 @@ import {
   parseSwarmIntent,
   validateMandateGuardrails,
 } from '../match-v12/swarm.js';
+import { renderFrontstage } from '../match-v12/frontstage.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '../..');
@@ -214,6 +215,7 @@ test('8. Public-Terms, Honest Sandbox & Secret Hygiene Scan across ALL V12 Files
     'web/match-v12/swarm.js',
     'web/match-v12/charts.js',
     'web/match-v12/arena.js',
+    'web/match-v12/frontstage.js',
     'web/match-v12/modals.js',
     'web/match-v12/main.js',
   ];
@@ -299,4 +301,69 @@ test('10. V13 Mandate Guardrails, Living Agent Match Score & Honest JSON-RPC 2.0
   assert.equal(trace.response.result.leaked_fields, 0);
   assert.equal(trace.response.result.receipt_issued, false);
   assert.equal(MIN_PREIPO_BASE_USD, 500000);
+});
+
+test('11. V14 Zero Pure-Black Color Gate & Daylight-First Default Theme', () => {
+  const css = fs.readFileSync(resolve(ROOT, 'web/match.css'), 'utf8');
+  const html = fs.readFileSync(resolve(ROOT, 'web/match.html'), 'utf8');
+  const pureBlacks = [/#000000\b/i, /#000\b/i, /#05070B\b/i, /#06090D\b/i, /#0A0E14\b/i, /#06090F\b/i];
+  for (const rx of pureBlacks) {
+    assert.equal(css.match(rx), null, `Pure black color found in match.css: ${rx}`);
+  }
+  assert.ok(html.includes('data-theme="light"'), 'match.html must default to calm Daylight light theme');
+  const mig = migrateState({});
+  assert.equal(mig.state.theme, 'light');
+  assert.equal(mig.state.uiSurface, 'frontstage');
+});
+
+test('12. V14 Frontstage Zero-Jargon Gate (Clean Human Language, Zero Dev/Protocol Noise)', () => {
+  const projects = SEED_FALLBACK_ASSETS.map((x, i) => normalizeDiscoveryProject(x, i));
+  const mockState = {
+    theme: 'light',
+    lang: 'zh',
+    market: 'amm',
+    uiSurface: 'frontstage',
+    frontTab: 'trade',
+    side: 'buy',
+    stressRatio: 1.0,
+    faceValue: 5000,
+    preipoQtyUsd: 5000,
+    preipoOtcShockBps: 0,
+    preipoBaseOverrides: {},
+    vaultAmtUsd: 10000,
+    vaultContributions: {},
+    vaultSimActivity: {},
+    agentMode: 'copilot',
+    mandate: { ...DEFAULT_MANDATE },
+    wallet: { aiusdBalance: 50000, gasRebateSavedUsd: 0 },
+    projects,
+    selectedAmmDomain: projects[0].domain,
+    selectedPreipoId: PREIPO_POOLS[0].id,
+    selectedVaultId: AGENT_VAULTS[0].id,
+    positions: [],
+    openOrders: [],
+    pendingHoldbacks: [],
+    orders: [],
+  };
+  const helpers = {
+    getSelectedAmm: () => projects[0],
+    getSelectedPreipo: () => PREIPO_POOLS[0],
+    getSelectedVault: () => AGENT_VAULTS[0],
+  };
+  const rendered = renderFrontstage(mockState, helpers);
+  const bannedFrontstageJargon = [
+    /GROTH16/i,
+    /JSON-RPC/i,
+    /aiusd_quote|aiusd_trade|aiusd_balance/i,
+    /DEMO_SIMULATED/i,
+    /receipt_issued/i,
+    /#0x7e4a/i,
+    /\bSWM-[A-Z0-9]+/,
+    /\b\d+ms\b/,
+  ];
+  for (const rx of bannedFrontstageJargon) {
+    assert.equal(rendered.match(rx), null, `Developer jargon leaked onto User Frontstage: ${rx}`);
+  }
+  assert.ok(rendered.includes('Buy') && rendered.includes('Sell'), 'Frontstage must preserve Buy/Sell verbs');
+  assert.ok(rendered.includes('专业后台'), 'Frontstage must provide quiet entry to Pro Backstage Studio');
 });

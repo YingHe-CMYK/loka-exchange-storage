@@ -64,6 +64,7 @@ import {
   validateMandateGuardrails,
 } from './swarm.js';
 import { renderA2AArena, renderMcpTelemetryRail, renderOmnibar } from './arena.js';
+import { FRONT_QUICK_INTENTS, renderFrontstage } from './frontstage.js';
 
 function loadInitialPersisted() {
   try {
@@ -90,7 +91,10 @@ const state = {
   theme: initPrefs.theme,
   lang: initPrefs.lang,
   market: initPrefs.market,
-  stageView: 'arena', // 'arena' (AI-Native default first screen) | 'evidence' (V12 quant charts)
+  uiSurface: initPrefs.uiSurface || 'frontstage', // 'frontstage' (calm AI-Native user UI) | 'backstage' (pro studio)
+  frontTab: 'trade', // 'trade' | 'assets'
+  frontShowAllAmm: false,
+  stageView: 'arena', // 'arena' | 'evidence' (used inside Backstage Studio)
   agentMode: initPrefs.agentMode || 'copilot', // 'copilot' | 'autopilot'
   mandate: { ...DEFAULT_MANDATE, ...(initPrefs.mandate || {}) },
   mandateEditKey: null,
@@ -210,9 +214,11 @@ function savePersisted() {
   const closedOrders = state.openOrders.filter((o) => o.status !== 'OPEN' && o.status !== 'PAUSED_RISK').slice(0, 20);
   const payload = {
     schemaVersion: SCHEMA_VERSION,
+    v14SurfaceInit: true,
     theme: state.theme,
     lang: state.lang,
     market: state.market,
+    uiSurface: state.uiSurface,
     agentMode: state.agentMode,
     mandate: state.mandate,
     wallet: state.wallet,
@@ -616,7 +622,8 @@ function mountShell() {
   const root = document.getElementById('match-root');
   if (!root) return;
   root.innerHTML = `
-    <div class="lk-shell">
+    <div id="lkFrontHost"></div>
+    <div class="lk-shell" id="lkBackHost" style="display:none;">
       <header class="lk-topbar" id="lkTopbar"></header>
       <section class="lk-omnibar-host" id="lkOmnibar" aria-label="AI-Native Intent Command Center"></section>
       <main class="lk-terminal" id="lkTerminal">
@@ -652,7 +659,32 @@ function mountShell() {
     <div class="lk-toast-host" id="lkToastHost"></div>`;
 }
 
+function patchFrontstage() {
+  const frontHost = document.getElementById('lkFrontHost');
+  const backHost = document.getElementById('lkBackHost');
+  if (!frontHost || !backHost) return;
+  if (state.uiSurface !== 'frontstage') {
+    frontHost.style.display = 'none';
+    frontHost.innerHTML = '';
+    backHost.style.display = '';
+    return;
+  }
+  backHost.style.display = 'none';
+  frontHost.style.display = 'block';
+  const activeId = document.activeElement?.id;
+  const selStart = activeId === 'lkOmnibarInput' || activeId === 'lkAmountInput' ? document.activeElement.selectionStart : null;
+  frontHost.innerHTML = renderFrontstage(state, helpers);
+  if (activeId === 'lkOmnibarInput' || activeId === 'lkAmountInput') {
+    const inp = document.getElementById(activeId);
+    if (inp) {
+      inp.focus();
+      if (selStart !== null && inp.type === 'text') inp.setSelectionRange(selStart, selStart);
+    }
+  }
+}
+
 function patchOmnibar() {
+  if (state.uiSurface === 'frontstage') { patchFrontstage(); return; }
   const el = document.getElementById('lkOmnibar');
   if (!el) return;
   const activeId = document.activeElement?.id;
@@ -674,6 +706,7 @@ function patchMcpRail() {
 }
 
 function patchTopbar() {
+  if (state.uiSurface === 'frontstage') { patchFrontstage(); return; }
   const el = document.getElementById('lkTopbar');
   if (!el) return;
   const isZh = state.lang === 'zh';
@@ -688,12 +721,13 @@ function patchTopbar() {
   el.innerHTML = `
     <div class="lk-top-left">
       <button type="button" class="lk-icon-btn lk-wl-toggle" data-lk-mobile-wl="1">☰ ${isZh ? '雷达' : 'Agents'}</button>
-      <a class="lk-brand" href="/" title="Loka AI-Native A2A Exchange">
+      <button type="button" class="lk-back-front-btn" data-lk-surface="frontstage" title="${isZh ? '返回简洁用户前台 (⌘⇧D)' : 'Back to Calm User Frontstage'}">← ${isZh ? '返回交易台' : 'User View'}</button>
+      <a class="lk-brand" href="/" title="Loka Pro Studio">
         <span class="lk-brand-mark">L</span>
-        <span>LOKA</span>
-        <span class="lk-brand-badge">A2A OS</span>
+        <span>Loka</span>
+        <span class="lk-brand-badge">STUDIO</span>
       </a>
-      <nav class="lk-nav-tabs" aria-label="Markets">
+      <nav class="lk-nav-tabs" aria-label="Backstage Modules">
         ${tabs.map(([id, label]) => `<button type="button" class="lk-nav-tab ${state.market === id ? 'is-active' : ''}" data-lk-market="${id}">${label}</button>`).join('')}
       </nav>
     </div>
@@ -779,6 +813,7 @@ function renderEmptySearchHtml() {
 }
 
 function patchWatchlistList() {
+  if (state.uiSurface === 'frontstage') { patchFrontstage(); return; }
   const listEl = document.getElementById('lkWlList');
   const footEl = document.getElementById('lkWlFoot');
   const col = document.getElementById('lkWatchlistCol');
@@ -1254,6 +1289,7 @@ function renderCopilotWidget(msg) {
 }
 
 function patchBenchBody() {
+  if (state.uiSurface === 'frontstage') { patchFrontstage(); return; }
   const el = document.getElementById('lkBenchBody');
   if (!el) return;
   const isZh = state.lang === 'zh';
@@ -1613,6 +1649,7 @@ function renderTwinMandateCard() {
 }
 
 function patchTicket() {
+  if (state.uiSurface === 'frontstage') { patchFrontstage(); return; }
   const el = document.getElementById('lkTicketCol');
   if (!el) return;
   const isZh = state.lang === 'zh';
@@ -2057,6 +2094,10 @@ function buildTicketCtaLabel() {
 }
 
 function patchTicketCalcOnly() {
+  if (state.uiSurface === 'frontstage') {
+    patchFrontstage();
+    return;
+  }
   const rec = document.getElementById('lkTicketReceipt');
   const cta = document.getElementById('lkOrderCta');
   if (rec) rec.innerHTML = buildTicketReceiptHtml();
@@ -2107,6 +2148,12 @@ function patchOverlays() {
 
 function patchAll() {
   applyTheme();
+  if (state.uiSurface === 'frontstage') {
+    patchFrontstage();
+    patchOverlays();
+    return;
+  }
+  patchFrontstage();
   patchTopbar();
   patchOmnibar();
   patchWatchlistHeader();
@@ -2943,6 +2990,13 @@ function bindEvents() {
 
   document.addEventListener('keydown', (e) => {
     const tag = document.activeElement?.tagName;
+    if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'd') {
+      e.preventDefault();
+      state.uiSurface = state.uiSurface === 'frontstage' ? 'backstage' : 'frontstage';
+      savePersisted();
+      patchAll();
+      return;
+    }
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
       e.preventDefault();
       const omni = document.getElementById('lkOmnibarInput');
@@ -2997,9 +3051,59 @@ function bindEvents() {
       return;
     }
 
-    const t = e.target.closest('[data-lk-swarm-preset],[data-lk-approve-swarm],[data-lk-close-swarm],[data-lk-restore-preipo-base],[data-lk-autopilot-step],[data-lk-killswitch],[data-lk-toggle-mode],[data-lk-set-mode],[data-lk-mandate-edit],[data-lk-mandate-toggle],[data-lk-goto-guards],[data-lk-stageview],[data-lk-arena-step],[data-lk-arena-replay],[data-lk-arena-zkp],[data-lk-arena-filter],[data-lk-arena-rpc],[data-lk-jump-evidence],[data-lk-toggle-low-base],[data-lk-wlfilter],[data-lk-toggle-rail],[data-lk-open-trace],[data-lk-select-trace],[data-lk-rail-tab],[data-lk-copy-snippet],[data-lk-market],[data-lk-theme],[data-lk-lang],[data-lk-faucet],[data-lk-signin],[data-lk-mobile-wl],[data-lk-mobile-trade],[data-lk-hide-vb],[data-lk-clear-search],[data-lk-sort],[data-lk-pick-amm],[data-lk-pick-preipo],[data-lk-pick-vault],[data-lk-pick-node],[data-lk-ammview],[data-lk-stress],[data-lk-ordermode],[data-lk-limitmode],[data-lk-limit-preset],[data-lk-ob-pick],[data-lk-ob-clear],[data-lk-open-proof],[data-lk-open-issuer],[data-lk-issuer-tab],[data-lk-issuer-amt],[data-lk-issuer-tier],[data-lk-issuer-submit],[data-lk-otc-shock],[data-lk-vmode],[data-lk-replay-ctrl],[data-lk-replay-jump],[data-lk-replay-speed],[data-lk-replay-claim],[data-lk-vault-pulse],[data-lk-vault-drill],[data-lk-vault-receipt],[data-lk-vault-reset],[data-lk-copy-receipt],[data-lk-vstrat-toggle],[data-lk-mcp-tab],[data-lk-mcp-client],[data-lk-mcp-select],[data-lk-mcp-exec],[data-lk-mcp-logmode],[data-lk-mcp-copy-snippet],[data-lk-feemodel],[data-lk-ncmode],[data-lk-node-apply],[data-lk-nodeapp-mix],[data-lk-nodeapp-mount],[data-lk-nodeapp-reset],[data-lk-btab],[data-lk-tapemode],[data-lk-psub],[data-lk-export],[data-lk-reset-sandbox],[data-lk-seed-demo-pos],[data-lk-quick-sell],[data-lk-cancel-order],[data-lk-force-twin],[data-lk-unlock-hold],[data-lk-order-expand],[data-lk-side],[data-lk-vch],[data-lk-zkp],[data-lk-pct],[data-lk-amt],[data-lk-nodevol],[data-lk-nodetier],[data-lk-ask],[data-lk-aiact],[data-lk-load-buy],[data-lk-jump-preipo],[data-lk-jump-vault],[data-lk-tape-jump],[data-lk-tape-toggle],[data-lk-modal-close],[data-lk-modal-goto],[data-lk-wt]');
+    const t = e.target.closest('[data-lk-surface],[data-lk-ftab],[data-lk-front-preset],[data-lk-front-all],[data-lk-front-sell],[data-lk-swarm-preset],[data-lk-approve-swarm],[data-lk-close-swarm],[data-lk-restore-preipo-base],[data-lk-autopilot-step],[data-lk-killswitch],[data-lk-toggle-mode],[data-lk-set-mode],[data-lk-mandate-edit],[data-lk-mandate-toggle],[data-lk-goto-guards],[data-lk-stageview],[data-lk-arena-step],[data-lk-arena-replay],[data-lk-arena-zkp],[data-lk-arena-filter],[data-lk-arena-rpc],[data-lk-jump-evidence],[data-lk-toggle-low-base],[data-lk-wlfilter],[data-lk-toggle-rail],[data-lk-open-trace],[data-lk-select-trace],[data-lk-rail-tab],[data-lk-copy-snippet],[data-lk-market],[data-lk-theme],[data-lk-lang],[data-lk-faucet],[data-lk-signin],[data-lk-mobile-wl],[data-lk-mobile-trade],[data-lk-hide-vb],[data-lk-clear-search],[data-lk-sort],[data-lk-pick-amm],[data-lk-pick-preipo],[data-lk-pick-vault],[data-lk-pick-node],[data-lk-ammview],[data-lk-stress],[data-lk-ordermode],[data-lk-limitmode],[data-lk-limit-preset],[data-lk-ob-pick],[data-lk-ob-clear],[data-lk-open-proof],[data-lk-open-issuer],[data-lk-issuer-tab],[data-lk-issuer-amt],[data-lk-issuer-tier],[data-lk-issuer-submit],[data-lk-otc-shock],[data-lk-vmode],[data-lk-replay-ctrl],[data-lk-replay-jump],[data-lk-replay-speed],[data-lk-replay-claim],[data-lk-vault-pulse],[data-lk-vault-drill],[data-lk-vault-receipt],[data-lk-vault-reset],[data-lk-copy-receipt],[data-lk-vstrat-toggle],[data-lk-mcp-tab],[data-lk-mcp-client],[data-lk-mcp-select],[data-lk-mcp-exec],[data-lk-mcp-logmode],[data-lk-mcp-copy-snippet],[data-lk-feemodel],[data-lk-ncmode],[data-lk-node-apply],[data-lk-nodeapp-mix],[data-lk-nodeapp-mount],[data-lk-nodeapp-reset],[data-lk-btab],[data-lk-tapemode],[data-lk-psub],[data-lk-export],[data-lk-reset-sandbox],[data-lk-seed-demo-pos],[data-lk-quick-sell],[data-lk-cancel-order],[data-lk-force-twin],[data-lk-unlock-hold],[data-lk-order-expand],[data-lk-side],[data-lk-vch],[data-lk-zkp],[data-lk-pct],[data-lk-amt],[data-lk-nodevol],[data-lk-nodetier],[data-lk-ask],[data-lk-aiact],[data-lk-load-buy],[data-lk-jump-preipo],[data-lk-jump-vault],[data-lk-tape-jump],[data-lk-tape-toggle],[data-lk-modal-close],[data-lk-modal-goto],[data-lk-wt]');
     if (!t) return;
     const isZh = state.lang === 'zh';
+
+    // === V14 FRONTSTAGE <-> BACKSTAGE SURFACE & CALM NAVIGATION ===
+    if (t.dataset.lkSurface) {
+      state.uiSurface = t.dataset.lkSurface === 'backstage' ? 'backstage' : 'frontstage';
+      if (state.uiSurface === 'frontstage' && state.market === 'mcp') state.market = 'amm';
+      savePersisted();
+      patchAll();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      if (state.uiSurface === 'backstage' && state.stageView === 'arena') startArenaAutoDemo(false);
+      return;
+    }
+    if (t.dataset.lkFtab) {
+      state.frontTab = t.dataset.lkFtab === 'assets' ? 'assets' : 'trade';
+      patchFrontstage();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    if (t.dataset.lkFrontPreset) {
+      const p = FRONT_QUICK_INTENTS.find((x) => x.id === t.dataset.lkFrontPreset);
+      if (p) {
+        state.frontTab = 'trade';
+        dispatchSwarmIntent(isZh ? p.promptZh : p.promptEn);
+      }
+      return;
+    }
+    if (t.dataset.lkFrontAll) {
+      state.frontShowAllAmm = !state.frontShowAllAmm;
+      patchFrontstage();
+      return;
+    }
+    if (t.dataset.lkFrontSell) {
+      const pos = state.positions.find((p) => p.assetKey === t.dataset.lkFrontSell);
+      if (!pos) return;
+      state.frontTab = 'trade';
+      state.market = pos.market;
+      state.orderMode = 'market';
+      state.side = 'sell';
+      if (pos.market === 'amm') {
+        state.selectedAmmDomain = pos.assetId;
+        state.faceValue = Math.round(pos.faceValue);
+      } else if (pos.market === 'preipo') {
+        state.selectedPreipoId = pos.assetId;
+        state.selectedPreipoLimit = null;
+        const p = PREIPO_POOLS.find((x) => x.id === pos.assetId);
+        state.preipoQtyUsd = Math.round(pos.shares * (p ? p.sellPrice : 90));
+      }
+      patchFrontstage();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
 
     // === V13 AI-NATIVE OMNIBAR / SWARM / MANDATE / ARENA / MCP RAIL HANDLERS ===
     if (t.dataset.lkSwarmPreset) {
@@ -4074,6 +4178,19 @@ function bindEvents() {
 
   root.addEventListener('change', (e) => {
     const el = e.target;
+    if (el.dataset.lkFrontAuto) {
+      state.agentMode = el.checked ? 'autopilot' : 'copilot';
+      if (state.agentMode === 'autopilot') {
+        startAutoPilotLoop();
+        showToast(state.lang === 'zh' ? '自动守护已开启（每次最多执行 3 笔，随时可一键暂停）' : 'Auto-Guard enabled (up to 3 fills).');
+      } else {
+        stopAutoPilotLoop();
+        showToast(state.lang === 'zh' ? '已暂停自动守护，切回人工确认模式' : 'Auto-Guard paused.');
+      }
+      savePersisted();
+      patchFrontstage();
+      return;
+    }
     if (el.id === 'lkMcpSyncPos') { state.mcpSyncToPortfolio = el.checked; return; }
     if (el.dataset.lkCalcPin) { state.calcOverlayEnabled = el.checked; if (state.market === 'amm') patchAmmLiveDuringSliderDrag(); return; }
     if (el.dataset.lkMcpArg) {

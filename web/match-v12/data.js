@@ -1074,9 +1074,10 @@ export function createCleanSandboxPrefs(base = {}) {
   const m = base.mandate && typeof base.mandate === 'object' ? base.mandate : {};
   return {
     schemaVersion: SCHEMA_VERSION,
-    theme: base.theme === 'light' ? 'light' : 'dark',
+    theme: base.theme === 'dark' ? 'dark' : 'light',
     lang: base.lang === 'en' ? 'en' : 'zh',
     market: ['amm', 'preipo', 'vault', 'mcp'].includes(base.market) ? base.market : 'amm',
+    uiSurface: base.uiSurface === 'backstage' ? 'backstage' : 'frontstage',
     agentMode: base.agentMode === 'autopilot' ? 'autopilot' : 'copilot',
     mandate: {
       maxPerTradeUsd: Number.isFinite(Number(m.maxPerTradeUsd)) ? clamp(Number(m.maxPerTradeUsd), 1000, 50000) : 10000,
@@ -1115,7 +1116,8 @@ export function migrateState(raw) {
     return { state: createCleanSandboxPrefs(raw), migrated: false, readonlyFuture: false };
   }
 
-  const out = createCleanSandboxPrefs(raw);
+  const out = createCleanSandboxPrefs(raw.v14SurfaceInit ? raw : { ...raw, theme: 'light', uiSurface: 'frontstage' });
+  out.v14SurfaceInit = true;
   const w = raw.wallet && typeof raw.wallet === 'object' ? raw.wallet : {};
   out.wallet = {
     aiusdBalance: Number.isFinite(Number(w.aiusdBalance)) && Number(w.aiusdBalance) >= 0 ? Number(w.aiusdBalance) : 50000,
