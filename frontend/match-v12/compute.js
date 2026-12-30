@@ -11,8 +11,8 @@ export const ASSET_CLASSES = [
   {
     id: 'cashflow',
     code: '01',
-    labelZh: '现金流公司',
-    labelEn: 'Cashflow Companies',
+    labelZh: '现金流交易',
+    labelEn: 'Cashflow Trading',
     subZh: 'Stripe/银行核验月收 · P=qᵗ 自动定价 · 随时 Buy/Sell',
     subEn: 'Verified SaaS cashflow · P=q^t pricing · Instant Buy/Sell',
     badgeZh: '13 核验池',
@@ -47,10 +47,13 @@ export const COMPUTE_POOLS = [
   {
     id: 'phala-b300-fleet',
     code: 'B300',
+    listingTier: 'verified',
     operator: 'Phala Network',
     nameZh: 'Phala · DGX B300 现役算力机群债',
     nameEn: 'Phala · Active DGX B300 Fleet Debt',
     hardware: '32× NVIDIA DGX B300 (19 Online)',
+    gpuCount: 256,
+    powerKw: 504,
     facilityUsd: 11_650_000,
     equipmentValueUsd: 17_130_000,
     operatingCapitalUsd: 11_140_000,
@@ -64,7 +67,8 @@ export const COMPUTE_POOLS = [
     headlineLoanAprPct: 28.0,
     defaultMode: 'profit_share',
     profitSharePct: 70,
-    monthlyLeasePerRackUsd: 253_333,
+    leaseTotalMultiple: 1.20,
+    monthlyLeasePerRackUsd: 17_833, // $535K single B300 system * 1.20x / 36m
     rackUnitCostUsd: 535_000,
     secondarySellHaircutPct: 3.5, // Liquid exit haircut when selling debt share early on Loka
     colocation: {
@@ -109,10 +113,13 @@ export const COMPUTE_POOLS = [
   {
     id: 'phala-rubin-nvl72',
     code: 'NVL72',
+    listingTier: 'verified',
     operator: 'Phala Network',
     nameZh: 'Phala · Vera Rubin NVL72 2027 首期设备债',
     nameEn: 'Phala · Vera Rubin NVL72 2027 Facility',
     hardware: '4 Racks (288 GPUs): 2× DGX + 2× HGX',
+    gpuCount: 288,
+    powerKw: 1200,
     facilityUsd: 17_000_000, // First close 50% supplier deposit for 4 racks ($33.99M total)
     equipmentValueUsd: 33_990_000,
     operatingCapitalUsd: 17_000_000,
@@ -126,6 +133,7 @@ export const COMPUTE_POOLS = [
     headlineLoanAprPct: 24.5,
     defaultMode: 'lease',
     profitSharePct: 70,
+    leaseTotalMultiple: 1.20,
     monthlyLeasePerRackUsd: 253_333, // $9.12M over 36 mo on $7.60M DGX rack
     hgxTwoRackMonthlyLeaseUsd: 626_390,
     rackUnitCostUsd: 7_600_000,
@@ -169,6 +177,116 @@ export const COMPUTE_POOLS = [
     ],
     fleetGrid: { total: 8, online: 4, maintenance: 0, pending: 4 },
   },
+  {
+    id: 'helios-h200-sxm',
+    code: 'H200',
+    listingTier: 'benchmark',
+    operator: 'Helios DC',
+    nameZh: 'Helios DC · 64× H200 SXM 推理专线债',
+    nameEn: 'Helios DC · 64× H200 SXM Inference Facility',
+    hardware: '8 Nodes (64× NVIDIA H200 SXM) · Liquid',
+    gpuCount: 64,
+    powerKw: 320,
+    facilityUsd: 4_200_000,
+    equipmentValueUsd: 5_800_000,
+    operatingCapitalUsd: 4_200_000,
+    sampleLoanUsd: 4_200_000,
+    filledPct: 88,
+    remainingUsd: 504_000,
+    minTicketUsd: 1_000,
+    tenorMonths: 24,
+    annualizedOperatingReturnPct: 16.4,
+    historicalLoanAprPct: 13.8,
+    headlineLoanAprPct: 15.2,
+    defaultMode: 'lease',
+    profitSharePct: 70,
+    leaseTotalMultiple: 1.15,
+    monthlyLeasePerRackUsd: 201_250, // $4.20M facility * 1.15x / 24m = $4.83M
+    rackUnitCostUsd: 4_200_000,
+    secondarySellHaircutPct: 3.0,
+    colocation: {
+      site: 'Dallas, Texas (Tier-III Low-Carbon Campus)',
+      power: '320 kW · Dual Utility + N+1 UPS',
+      cabinets: '8 × 40 kW High-Density Compute Racks',
+      bandwidth: '25 Gbps Redundant Fiber',
+      monthlySiteCostUsd: 78_000,
+      cooling: 'Rear-Door Heat Exchanger',
+    },
+    insurance: {
+      propertyLimitUsd: 8_000_000,
+      businessIncomeLimitUsd: 1_500_000,
+      earthquakePolicy: 'All-risk property + transit endorsement',
+      lenderProtectionZh: '放款方列为第一顺位赔付受益人 (Loss Payee) · 24 期固定月付租约锁定',
+      lenderProtectionEn: 'Lender named first-loss payee · 24-month fixed lease escrow',
+    },
+    monthlyRecord: [
+      { month: 'Sep', inferenceK: 214.0, rentalK: 92.5, totalK: 306.5 },
+      { month: 'Oct', inferenceK: 228.4, rentalK: 88.0, totalK: 316.4 },
+      { month: 'Nov', inferenceK: 219.2, rentalK: 104.6, totalK: 323.8 },
+      { month: 'Dec*', inferenceK: 208.5, rentalK: 112.0, totalK: 320.5 },
+    ],
+    fiveSystemProof: null,
+    loanTranches: [
+      { group: 'Tranche A', principalM: 2.40, days: 180, aprPct: 13.80 },
+      { group: 'Tranche B', principalM: 1.80, days: 90, aprPct: 14.20 },
+    ],
+    fleetGrid: { total: 8, online: 8, maintenance: 0, pending: 0 },
+  },
+  {
+    id: 'aegis-b200-hybrid',
+    code: 'B200',
+    listingTier: 'benchmark',
+    operator: 'Aegis AI',
+    nameZh: 'Aegis AI · 128× B200 液冷混合集群债',
+    nameEn: 'Aegis AI · 128× B200 Liquid Hybrid Fleet',
+    hardware: '16 Nodes (128× NVIDIA B200) · Direct Liquid',
+    gpuCount: 128,
+    powerKw: 680,
+    facilityUsd: 11_600_000,
+    equipmentValueUsd: 15_400_000,
+    operatingCapitalUsd: 11_600_000,
+    sampleLoanUsd: 5_800_000,
+    filledPct: 46,
+    remainingUsd: 6_264_000,
+    minTicketUsd: 1_000,
+    tenorMonths: 36,
+    annualizedOperatingReturnPct: 21.8,
+    historicalLoanAprPct: 18.5,
+    headlineLoanAprPct: 22.4,
+    defaultMode: 'profit_share',
+    profitSharePct: 70,
+    leaseTotalMultiple: 1.20,
+    monthlyLeasePerRackUsd: 193_333, // $5.80M tranche * 1.20x / 36m
+    rackUnitCostUsd: 5_800_000,
+    secondarySellHaircutPct: 3.8,
+    colocation: {
+      site: 'Johor, Tier-IV Direct Liquid Campus',
+      power: '680 kW · Dual A/B Sub-Station Feeds',
+      cabinets: '16 × 42 kW Liquid-Cooled Compute Nodes',
+      bandwidth: '100 Gbps InfiniBand Interconnect',
+      monthlySiteCostUsd: 164_000,
+      cooling: 'Direct-to-Chip Closed-Loop Coolant',
+    },
+    insurance: {
+      propertyLimitUsd: 18_000_000,
+      businessIncomeLimitUsd: 3_000_000,
+      earthquakePolicy: 'All-risk replacement value + telemetry SLA',
+      lenderProtectionZh: '放款方列为第一顺位赔付受益人 (Loss Payee) · 60% 长约 + 40% Spot 双引擎对冲',
+      lenderProtectionEn: 'Lender named first-loss payee · 60% contracted + 40% spot hedge',
+    },
+    monthlyRecord: [
+      { month: 'Sep', inferenceK: 382.0, rentalK: 268.0, totalK: 650.0 },
+      { month: 'Oct', inferenceK: 344.5, rentalK: 318.0, totalK: 662.5 },
+      { month: 'Nov', inferenceK: 312.0, rentalK: 374.0, totalK: 686.0 },
+      { month: 'Dec*', inferenceK: 295.0, rentalK: 398.5, totalK: 693.5 },
+    ],
+    fiveSystemProof: null,
+    loanTranches: [
+      { group: 'Series 1', principalM: 5.80, days: 120, aprPct: 18.50 },
+      { group: 'Series 2', principalM: 5.80, days: 60, aprPct: 22.40 },
+    ],
+    fleetGrid: { total: 16, online: 12, maintenance: 1, pending: 3 },
+  },
 ];
 
 /**
@@ -210,8 +328,8 @@ export function computeGpuLoanProjection(pool, amountUsd = 10000, mode = 'profit
   const years = months / 12;
 
   if (mode === 'lease') {
-    // Fixed 36-month equipment lease calibrated to $253,333 * 36 / $7,600,000 = 1.20x total return
-    const totalRatio = (253_333 * 36) / 7_600_000; // 1.199998...
+    // Fixed equipment lease: uses pool-specific leaseTotalMultiple (e.g. Phala DGX 36m = 1.20x, Helios H200 24m = 1.15x)
+    const totalRatio = Number(pool.leaseTotalMultiple) || (253_333 * 36) / 7_600_000;
     const totalReturnUsd = Math.round(principal * totalRatio);
     const monthlyPayoutUsd = Math.round(totalReturnUsd / months);
     const netProfitUsd = totalReturnUsd - principal;
@@ -269,7 +387,7 @@ export const ARENA_AGENTS = [
     id: 'agent-tokyo-yield',
     rank: 1,
     name: 'Tokyo-Yield-Agent',
-    host: 'OpenClaw · AIUSD-MCP',
+    host: 'OpenClaw · MCP',
     focusZh: '现金流 AMM + B300 算力债双轮动',
     focusEn: 'Cashflow AMM + B300 Compute Debt',
     returnPct: 24.6,
@@ -285,7 +403,7 @@ export const ARENA_AGENTS = [
     id: 'agent-compute-arb',
     rank: 2,
     name: 'Rubin-Lease-Bot',
-    host: 'Claude Code · AIUSD-MCP',
+    host: 'Claude Code · MCP',
     focusZh: '专注 NVIDIA B300 / NVL72 固定租赁债',
     focusEn: 'NVIDIA B300 / NVL72 Fixed Lease',
     returnPct: 21.2,
@@ -317,7 +435,7 @@ export const ARENA_AGENTS = [
     id: 'agent-seoul-mm',
     rank: 4,
     name: 'Seoul-PreIPO-MM',
-    host: 'Codex Agent · AIUSD-MCP',
+    host: 'Codex Agent · MCP',
     focusZh: 'Pre-IPO ≥$50万底池搬砖与大单机枪池',
     focusEn: 'Pre-IPO ≥$500K Arbitrage & Vaults',
     returnPct: 16.9,

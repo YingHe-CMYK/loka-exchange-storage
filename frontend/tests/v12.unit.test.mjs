@@ -49,6 +49,11 @@ import {
   computeGpuLoanProjection,
 } from '../match-v12/compute.js';
 import { renderV15App } from '../match-v12/v15-ui.js';
+import {
+  buildV16McpSnippet,
+  createInitialV16State,
+  renderV16App,
+} from '../match-v12/markets.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '../..');
@@ -454,4 +459,85 @@ test('14. V15 AIUSD-MCP Standalone Plugin Config Builder (5 Hosts) & Monochrome 
   assert.ok(html.includes('AIUSD-MCP 插件'));
   assert.ok(html.includes('白 · 切黑'));
   assert.ok(html.includes('Phala'));
+});
+
+test('15. V16 Topbar & Strict Negative Constraints Gate (Zero 现金流公司 / 我的分身 / 节点与上柜 / AIUSD / +领币)', () => {
+  const views = [
+    createInitialV16State({ tab: 'cash', selectedId: '' }),
+    createInitialV16State({ tab: 'gpu', selectedId: '' }),
+    createInitialV16State({ tab: 'cash', selectedId: 'pingo.ai' }),
+    createInitialV16State({ tab: 'gpu', selectedId: 'phala-b300-fleet' }),
+    createInitialV16State({ tab: 'mcp', selectedId: '' }),
+  ];
+
+  const bannedV16Terms = [/现金流公司/, /我的分身/, /节点与上柜/, /可扩展类目/, /\+领币/, /\bAIUSD\b/i];
+
+  for (const st of views) {
+    const html = renderV16App(st);
+    assert.ok(html.includes('现金流交易'), 'Topbar must include 现金流交易');
+    assert.ok(html.includes('数据中心 / 算力借贷'), 'Topbar must include 数据中心 / 算力借贷');
+    assert.ok(html.includes('>MCP<'), 'Topbar right must include standalone MCP entry');
+    for (const rx of bannedV16Terms) {
+      assert.equal(html.match(rx), null, `Retired V15 term leaked in V16 view (${st.tab}/${st.selectedId}): ${rx}`);
+    }
+  }
+});
+
+test('16. V16 Twin Registration State Machine, Exact 托管|确认 Labels & Buy/Sell Execution Dock', () => {
+  // Unregistered state shows inline Twin registration card, NEVER "我的分身"
+  const unregHtml = renderV16App(createInitialV16State({ tab: 'cash', selectedId: 'pingo.ai', twinProfile: null }));
+  assert.ok(unregHtml.includes('未注册 Twin'));
+  assert.ok(unregHtml.includes('注册并激活 Twin'));
+  assert.ok(unregHtml.includes('>托管<') && unregHtml.includes('>确认<'));
+  assert.ok(unregHtml.includes('>Buy<') && unregHtml.includes('>Sell<'));
+  assert.equal(unregHtml.includes('我的分身'), false);
+
+  // Registered state displays registered Twin name directly
+  const regHtml = renderV16App(
+    createInitialV16State({
+      tab: 'cash',
+      selectedId: 'pingo.ai',
+      twinProfile: { name: 'sepera.twin', riskTier: 'balanced' },
+      execMode: 'managed',
+    })
+  );
+  assert.ok(regHtml.includes('sepera.twin'), 'Dock must display registered Twin name');
+  assert.ok(regHtml.includes('托管策略运行中'), 'Managed mode must display active policy guardrails');
+  assert.ok(regHtml.includes('持仓') && regHtml.includes('委托') && regHtml.includes('成交'));
+});
+
+test('17. V16 Compute Leaderboard (4 Pools), Phala Detail Analytics & Standalone MCP Plugin Hub', () => {
+  const gpuBoard = renderV16App(createInitialV16State({ tab: 'gpu', selectedId: '' }));
+  assert.ok(gpuBoard.includes('Phala · DGX B300'));
+  assert.ok(gpuBoard.includes('Phala · Vera Rubin NVL72'));
+  assert.ok(gpuBoard.includes('Helios DC'));
+  assert.ok(gpuBoard.includes('Aegis AI'));
+
+  const gpuDetail = renderV16App(createInitialV16State({ tab: 'gpu', selectedId: 'phala-b300-fleet', computeMode: 'profit_share', residualPct: 50 }));
+  assert.ok(gpuDetail.includes('Loss Payee'));
+  assert.ok(gpuDetail.includes('$837.9k') && gpuDetail.includes('$747.3k'));
+  assert.ok(gpuDetail.includes('26.71%') && gpuDetail.includes('43.48%'));
+  assert.ok(gpuDetail.includes('Hillsboro'));
+
+  for (const host of ['lokachat', 'codex', 'claude', 'telegram', 'dev']) {
+    const snip = buildV16McpSnippet(createInitialV16State({ mcpHost: host, mcpMaxTxUsd: 25000 }));
+    assert.ok(snip.includes('25000'));
+    assert.ok(snip.toLowerCase().includes('loka'));
+  }
+});
+
+test('18. V16 Red-Team Regression Gate (Waterfall netWithLoka, Helios 1.15x Lease, Pool-Specific Residual, Category)', () => {
+  // P0-1: Stress tab displays actual positive netWithLoka gain instead of $0 undefined
+  const stressHtml = renderV16App(createInitialV16State({ tab: 'cash', selectedId: 'pingo.ai', cashTab: 'stress', amount: 5000 }));
+  assert.ok(stressHtml.includes('+$'), 'Stress waterfall must display positive Net P&L via netWithLoka');
+
+  // P0-3 & P0-8: Helios H200 uses 1.15x lease multiple ($11,500 on $10,000) & $4.20M residual base (not hardcoded $7.60M)
+  const helios = COMPUTE_POOLS.find((p) => p.id === 'helios-h200-sxm');
+  const heliosLease = computeGpuLoanProjection(helios, 10000, 'lease', 50);
+  assert.equal(heliosLease.totalCashbackUsd, 11500);
+  assert.equal(heliosLease.netProfitUsd, 1500);
+
+  const heliosDetail = renderV16App(createInitialV16State({ tab: 'gpu', selectedId: 'helios-h200-sxm', computeMode: 'profit_share', residualPct: 50 }));
+  assert.ok(heliosDetail.includes('$2.73M'), 'Helios 50% residual quick button must use $4.20M base -> $2.73M');
+  assert.equal(heliosDetail.includes('$4.94M'), false, 'Helios must not hardcode $7.60M DGX residual $4.94M');
 });
