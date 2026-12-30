@@ -1,5 +1,6 @@
 import http from 'node:http';
 import {
+  SEED_ROSTER,
   computeCreditUnderwriting,
   evaluateEscrowLockGate,
   generateOutreachPreview,
@@ -50,6 +51,19 @@ const server = http.createServer(async (req, res) => {
   try {
     if (path === '/api/health' && method === 'GET') {
       return sendJson(res, 200, { ok: true, service: 'loka-a2a-exchange-backend' });
+    }
+    if (path === '/api/discovery' && method === 'GET') {
+      const projects = SEED_ROSTER.map((r) => ({
+        domain: r.domain || `${r.asset_id}.ai`,
+        name: r.company_name,
+        category: r.sector || 'AI SaaS',
+        mrr: r.net_mrr_usd,
+        growth: r.growth_60d_pct,
+      }));
+      return sendJson(res, 200, { ok: true, mode: 'DEMO_SEED_MODE', projects });
+    }
+    if (path === '/api/v2/rounds/account' && method === 'GET') {
+      return sendJson(res, 200, { ok: true, signed_in: false, user_id: null });
     }
     if (path === '/api/v2/debt-desk/bootstrap' && method === 'GET') {
       return sendJson(res, 200, await getDebtDeskBootstrap(null));

@@ -6,10 +6,11 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '..');
 
 const parts = [
-  'web/match-v11/data.js',
-  'web/match-v11/charts.js',
-  'web/match-v11/copilot.js',
-  'web/match-v11/main.js',
+  'web/match-v12/data.js',
+  'web/match-v12/copilot.js',
+  'web/match-v12/charts.js',
+  'web/match-v12/modals.js',
+  'web/match-v12/main.js',
 ];
 
 function stripLocalImports(src) {
@@ -34,8 +35,8 @@ function stripLocalImports(src) {
 }
 
 const banner =
-  '// Loka V11 — World-Class A2A Privacy Exchange Terminal\n' +
-  '// Bundled cleanly from match-v11/{data,charts,copilot,main}.js\n\n';
+  '// Loka V12 — World-Class A2A Privacy Exchange Terminal\n' +
+  '// Bundled cleanly from match-v12/{data,copilot,charts,modals,main}.js\n\n';
 
 const bundled =
   banner +
@@ -46,4 +47,11 @@ const bundled =
 
 fs.writeFileSync(resolve(ROOT, 'web/match.js'), bundled, 'utf8');
 fs.writeFileSync(resolve(ROOT, 'frontend/match.js'), bundled, 'utf8');
-console.log(`Bundled match.js successfully (${bundled.length} bytes)`);
+fs.mkdirSync(resolve(ROOT, 'frontend/match-v12'), { recursive: true });
+for (const p of parts) {
+  const name = p.split('/').pop();
+  fs.copyFileSync(resolve(ROOT, p), resolve(ROOT, 'frontend/match-v12', name));
+}
+fs.copyFileSync(resolve(ROOT, 'web/match.html'), resolve(ROOT, 'frontend/match.html'));
+fs.copyFileSync(resolve(ROOT, 'web/match.css'), resolve(ROOT, 'frontend/match.css'));
+console.log(`Bundled V12 match.js successfully (${bundled.length} bytes)`);
