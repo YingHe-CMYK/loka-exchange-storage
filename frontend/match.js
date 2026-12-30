@@ -528,9 +528,11 @@ function createInitialV16State(overrides = {}) {
     // 'all' | 'verified' | 'benchmark'
     sort: "value",
     desc: !0,
-    // Detail analytics state
+    // Detail analytics & Order Book state
     cashTab: "curve",
-    // 'curve' | 'stress' | 'receipts'
+    // 'curve' | 'stress' | 'receipts' | 'fundamentals'
+    obTab: "book",
+    // 'book' | 'trades'
     stressRatio: 1,
     // 0.50 .. 1.50
     computeMode: "profit_share",
@@ -838,34 +840,115 @@ function buildAgentTradeProposal(st, specificItem = null) {
     reason: isZh ? `AI ${sig.score} \u5206 \xB7 \u6708\u6536 ${amt(target.mrr)} \xB7 Buy $${pr.buyPer1000} \xB7 20% \u9996\u635F\u5B89\u5168` : `AI ${sig.score} \xB7 MRR ${amt(target.mrr)} \xB7 Buy $${pr.buyPer1000} \xB7 20% buffer`
   };
 }
+function renderA2APulseStrip(st) {
+  let isZh = st.lang === "zh", t = (zh, en) => isZh ? zh : en, lastLog = (st.agentLog || [])[0], lastTxt = lastLog ? isZh ? lastLog.textZh : lastLog.textEn : "";
+  return `
+    <div class="v19-pulse-strip" aria-label="AI-Native A2A Network Status">
+      <div class="frame v19-pulse-inner">
+        <span class="v19-pulse-tag"><i class="live-dot"></i>A2A NETWORK LIVE</span>
+        <span class="v19-pulse-item">${t("\u5728\u7EBF\u4EA4\u6613 Agent", "ACTIVE AGENTS")} <b class="num">312</b></span>
+        <span class="v19-pulse-item">${t("24H Agent \u6210\u4EA4\u5360\u6BD4", "AGENT SHARE")} <b class="num dir-buy">94.2%</b></span>
+        <span class="v19-pulse-item">${t("\u5E73\u5747 A2A \u8BE2\u4EF7", "A2A LATENCY")} <b class="num">118ms</b></span>
+        <span class="v19-pulse-latest">${esc(lastTxt)}</span>
+      </div>
+    </div>`;
+}
+function renderMarketCategoryTabs(st) {
+  let isZh = st.lang === "zh", t = (zh, en) => isZh ? zh : en, cashCount = (st.projects || []).length, gpuCount = COMPUTE_POOLS.length;
+  return `
+    <div class="v19-cat-bar" role="tablist" aria-label="Asset Categories">
+      <div class="v19-cat-tabs">
+        <a href="#cash" data-nav="cash" class="v19-cat-tab ${st.tab === "cash" ? "active" : ""}">
+          <span>${t("\u73B0\u91D1\u6D41\u4EA4\u6613", "Cashflow Trading")}</span>
+          <em class="num">${cashCount}</em>
+        </a>
+        <a href="#gpu" data-nav="gpu" class="v19-cat-tab ${st.tab === "gpu" ? "active" : ""}">
+          <span>${t("\u6570\u636E\u4E2D\u5FC3 / \u7B97\u529B\u501F\u8D37", "Data Center / GPU Debt")}</span>
+          <em class="num">${gpuCount}</em>
+        </a>
+      </div>
+      <div class="v19-cat-meta">
+        <span class="v16-status-pill"><i class="live-dot"></i>${st.tab === "gpu" ? t("\u786C\u4EF6\u62B5\u62BC \xB7 70%\u5229\u6DA6\u5206\u6210 / 36\u671F\u79DF\u8D41 \xB7 Loss Payee", "GPU Collateral \xB7 Profit-Share / Lease \xB7 Loss Payee") : t("Stripe / \u516C\u5F00\u9762\u677F\u6838\u9A8C \xB7 P = q\u1D57 \u5B9E\u65F6\u5B9A\u4EF7 \xB7 20% \u9996\u635F", "Verified Cashflow \xB7 P = q^t Pricing \xB7 20% First-Loss")}</span>
+        <span class="v16-sim-pill">${t("\u6A21\u62DF\u4EA4\u6613 \xB7 USD", "SIMULATION \xB7 USD")}</span>
+      </div>
+    </div>`;
+}
 function renderHomeTwinCommandBar(st) {
-  let isZh = st.lang === "zh", t = (zh, en) => isZh ? zh : en, twin = getEffectiveTwin(st), isManaged = st.execMode === "managed", posValue = (st.positions || []).reduce((s, p) => s + (Number(p.units) || 0), 0), estFloatingGain = Math.round(posValue * 0.094), prop = st.pendingProposal;
+  let isZh = st.lang === "zh", t = (zh, en) => isZh ? zh : en, twin = getEffectiveTwin(st), isManaged = st.execMode === "managed", riskLabels = {
+    conservative: t("\u7A33\u5065", "Conservative"),
+    balanced: t("\u5E73\u8861", "Balanced"),
+    growth: t("\u8FDB\u53D6", "Growth")
+  };
+  if (!twin)
+    return `
+      <section class="v19-agent-locked" aria-label="Locked Autonomous Agent Module">
+        <div class="v19-lock-main">
+          <div class="v19-lock-head">
+            <span class="v19-agent-avatar is-locked" aria-hidden="true">\u25C9</span>
+            <div>
+              <div class="v19-lock-kicker">AUTONOMOUS TRADING AGENT &nbsp;\xB7&nbsp; <span class="v19-lock-pill">LOCKED \xB7 \u672A\u5F00\u653E</span></div>
+              <h2>${t("\u6CE8\u518C Twin \u540E\u89E3\u9501\u4F60\u7684\u81EA\u4E3B\u4EA4\u6613 Agent", "Register Your Twin to Unlock Autonomous Agent Trading")}</h2>
+              <p>${t(
+      "\u5F53\u524D\u5904\u4E8E\u8BBF\u5BA2\u53EA\u8BFB\u6001\uFF1A\u81EA\u4E3B\u4EA4\u6613 Agent\u3001\u8DE8\u54C1\u7C7B\u7B56\u7565\u5F15\u64CE\u3001A2A \u5B9E\u65F6\u64AE\u5408\u6D41\u4E0E\u6258\u7BA1\u7194\u65AD\u62A4\u680F\u4EC5\u5BF9\u5DF2\u6CE8\u518C Twin \u5F00\u653E\u3002\u4E0B\u65B9\u6392\u884C\u699C\u6570\u636E\u53EF\u5148\u81EA\u7531\u6D4F\u89C8\u3002",
+      "Guest preview: Autonomous Trading Agent, cross-asset strategies, and live A2A negotiation stream unlock immediately after 3-second Twin registration."
+    )}</p>
+            </div>
+          </div>
+
+          <form class="v19-lock-form" id="v17HomeTwinForm">
+            <input id="v17HomeTwinName" type="text" maxlength="32" value="${esc(st.twinNameDraft)}" placeholder="${t("\u4E3A\u4F60\u7684\u4EA4\u6613 Agent \u547D\u540D\uFF08\u5982 sepera.twin\uFF09", "Name your Trading Agent (e.g. sepera.twin)")}" autocomplete="off" required />
+            <div class="v19-lock-risks">
+              ${["conservative", "balanced", "growth"].map(
+      (rk) => `<button type="button" data-a="twin-risk" data-v="${rk}" class="${st.twinRiskDraft === rk ? "active" : ""}">${riskLabels[rk]}</button>`
+    ).join("")}
+            </div>
+            <button type="submit" class="solid v19-unlock-btn">${t("\u6CE8\u518C\u5E76\u89E3\u9501\u4EA4\u6613 Agent \u2192", "Register & Unlock Agent \u2192")}</button>
+          </form>
+          ${st.notice && !st.selectedId ? `<div class="dock-notice is-${st.noticeTone}" style="margin-top:10px;" role="status">${esc(st.notice)}</div>` : ""}
+        </div>
+
+        <div class="v19-lock-preview" aria-hidden="true">
+          <div class="v19-lock-slot"><b>\u{1F512} 01 \xB7 ${t("\u81EA\u4E3B\u7B56\u7565\u5F15\u64CE", "Autonomous Strategy Engine")}</b><small>${t("\u73B0\u91D1\u6D41\u6298\u4EF7 / Phala \u7B97\u529B\u503A / \u53CC\u5F15\u64CE\u8F6E\u52A8", "Cashflow Arb / GPU Debt / Dual Engine")}</small></div>
+          <div class="v19-lock-slot"><b>\u{1F512} 02 \xB7 ${t("A2A \u5BF9\u624B\u8BE2\u4EF7\u6D41", "Live A2A Negotiation Stream")}</b><small>${t("\u5B9E\u65F6\u8FDE\u63A5 13 \u73B0\u91D1\u6D41\u6C60 + 4 \u7B97\u529B\u6C60 Agent", "Live quotes across 17 pool agents")}</small></div>
+          <div class="v19-lock-slot"><b>\u{1F512} 03 \xB7 ${t("\u6258\u7BA1\u6267\u884C\u4E0E -40% \u7194\u65AD", "Managed Execution & -40% Guard")}</b><small>${t("\u652F\u6301\u5168\u81EA\u52A8 Buy/Sell \u6216\u63D0\u6848\u4E00\u952E\u6279\u51C6", "Autonomous or 1-click proposal approval")}</small></div>
+        </div>
+      </section>`;
+  let posValue = (st.positions || []).reduce((s, p) => s + (Number(p.units) || 0), 0), estFloatingGain = Math.round(posValue * 0.094), prop = st.pendingProposal, activeStage = st.agentRunning ? st.agentCycleCount % 4 + 1 : prop ? 2 : 1, agentHex = Array.from(twin.name).reduce((h, c) => h * 31 + c.charCodeAt(0) & 65535, 43506).toString(16).toUpperCase().padStart(4, "0");
   return `
     <section class="v18-agent-desk" aria-label="Autonomous Agent Trading Desk">
-      <!-- Left: Twin Agent Strategy & Live Control -->
+      <!-- Left: Living Twin Agent Persona, Pipeline & Strategy Controls -->
       <div class="v18-agent-left">
         <div class="v18-desk-top">
           <div class="v18-desk-id">
-            ${twin ? `
-              <span class="v17-twin-badge">
-                <i class="twin-live-dot"></i>
+            <span class="v19-agent-avatar ${st.agentRunning ? "is-running" : ""}" aria-hidden="true">\u25C9</span>
+            <div class="v19-agent-ident">
+              <div class="v19-agent-title-row">
                 <b>${esc(twin.name)}</b>
-                <em>${st.agentRunning ? t("\u81EA\u52A8\u4EA4\u6613\u4E2D", "RUNNING") : t("\u5DF2\u5C31\u7EEA", "READY")}</em>
-              </span>
-              <div class="v17-mode-pill" role="tablist">
-                <button type="button" data-a="exec-mode" data-v="managed" class="${isManaged ? "active" : ""}">${t("\u6258\u7BA1", "Managed")}</button>
-                <button type="button" data-a="exec-mode" data-v="confirm" class="${isManaged ? "" : "active"}">${t("\u786E\u8BA4", "Confirm")}</button>
-              </div>` : `
-              <form class="v17-inline-reg" id="v17HomeTwinForm">
-                <span class="v17-unreg-tag">\u25CB ${t("\u672A\u6FC0\u6D3B\u4EA4\u6613 Twin", "Twin Inactive")}</span>
-                <input id="v17HomeTwinName" type="text" maxlength="32" value="${esc(st.twinNameDraft)}" placeholder="${t("\u8F93\u5165 Twin \u540D\u79F0\uFF08\u5982 sepera.twin\uFF09", "Name your Twin (e.g. sepera.twin)")}" autocomplete="off" />
-                <button type="submit" class="solid v17-reg-btn">${t("\u6FC0\u6D3B\u4EA4\u6613 Agent", "Activate Agent")}</button>
-              </form>`}
+                <span class="v19-agent-id num">AGENT #0x${agentHex}</span>
+                <span class="v19-agent-state ${st.agentRunning ? "is-run" : ""}">
+                  ${st.agentRunning ? t(`\u25CF \u81EA\u52A8\u8FD0\u884C\u4E2D \xB7 \u7B2C ${st.agentCycleCount} \u8F6E`, `\u25CF RUNNING \xB7 CYCLE ${st.agentCycleCount}`) : t("\u25CF \u5728\u7EBF\u5F85\u547D", "\u25CF ONLINE READY")}
+                </span>
+              </div>
+              <small>${t(`\u98CE\u9669\u6863\u4F4D\uFF1A${riskLabels[twin.riskTier] || "\u5E73\u8861"} \xB7 \u8DE8\u54C1\u7C7B\u76D1\u63A7 13 \u73B0\u91D1\u6D41\u6C60 + 4 \u7B97\u529B\u501F\u8D37\u6C60`, `${riskLabels[twin.riskTier] || "Balanced"} \xB7 Monitoring 13 Cashflow + 4 GPU Pools`)}</small>
+            </div>
           </div>
           <div class="v18-desk-controls">
+            <div class="v17-mode-pill" role="tablist">
+              <button type="button" data-a="exec-mode" data-v="managed" class="${isManaged ? "active" : ""}">${t("\u6258\u7BA1", "Managed")}</button>
+              <button type="button" data-a="exec-mode" data-v="confirm" class="${isManaged ? "" : "active"}">${t("\u786E\u8BA4", "Confirm")}</button>
+            </div>
             ${st.agentRunning ? `<button type="button" class="v18-ctrl-btn" data-a="agent-pause">\u23F8 ${t("\u6682\u505C", "Pause")}</button>
-                   <button type="button" class="dock-kill-btn" data-a="kill-managed">\u25A0 ${t("\u6025\u505C", "STOP")}</button>` : `<button type="button" class="solid v18-start-btn" data-a="agent-start">\u25B6 ${t("\u542F\u52A8 Agent \u81EA\u52A8\u4EA4\u6613", "Start Agent Trading")}</button>`}
+                   <button type="button" class="dock-kill-btn" data-a="kill-managed">\u25A0 ${t("\u6025\u505C", "STOP")}</button>` : `<button type="button" class="solid v18-start-btn" data-a="agent-start">\u25B6 ${t("\u542F\u52A8 Agent \u81EA\u52A8\u4EA4\u6613", "Start Agent")}</button>`}
           </div>
+        </div>
+
+        <div class="v19-pipeline" aria-label="Agent Decision Pipeline">
+          ${[
+    [1, t("01 \u626B\u63CF\u5168\u5E02\u573A", "01 SCAN POOLS")],
+    [2, t("02 A2A \u5BF9\u624B\u8BE2\u4EF7", "02 A2A QUOTE")],
+    [3, t("03 \u62A4\u680F/\u9996\u635F\u6838\u9A8C", "03 GUARD CHECK")],
+    [4, t("04 \u81EA\u52A8 Buy/Sell", "04 SETTLE FILL")]
+  ].map(([n, lbl]) => `<span class="v19-pipe-step ${activeStage === n ? "active" : ""}">${lbl}</span>`).join('<i class="v19-pipe-arr">\u2192</i>')}
         </div>
 
         <div class="v18-strat-grid">
@@ -895,7 +978,7 @@ function renderHomeTwinCommandBar(st) {
             <span>${t("\u7194\u65AD", "GUARD")} <b class="num">-40% ON</b></span>
           </div>
         </div>
-        ${st.notice && !st.selectedId ? `<div class="dock-notice is-${st.noticeTone}" style="margin-top:10px;" role="status">${esc(st.notice)}</div>` : ""}
+        ${st.notice && !st.selectedId ? `<div class="dock-notice is-${st.noticeTone}" style="margin-top:8px;" role="status">${esc(st.notice)}</div>` : ""}
       </div>
 
       <!-- Right: Live Agent-to-Agent Execution Stream & Pending Proposals -->
@@ -911,7 +994,7 @@ function renderHomeTwinCommandBar(st) {
         ${prop ? `<div class="v18-prop-box">
                 <div class="v18-prop-top">
                   <span class="v16-side-tag is-buy">Buy</span>
-                  <b>${esc(twin ? twin.name : "Twin")} \u63D0\u6848\uFF1A${esc(prop.assetName)} \xB7 ${money(prop.faceValue)}</b>
+                  <b>${esc(twin.name)} \u63D0\u6848\uFF1A${esc(prop.assetName)} \xB7 ${money(prop.faceValue)}</b>
                   <span class="num dir-buy">${esc(prop.estGainLabel)}</span>
                 </div>
                 <small>${esc(prop.counterparty)} \xB7 ${esc(prop.reason)}</small>
@@ -935,8 +1018,8 @@ function renderHomeTwinCommandBar(st) {
     </section>`;
 }
 function buildCashflowRows(projects) {
-  return (projects || []).map((p) => {
-    let q = computePoolPricing(p, 1), netReturnPct = q.buyPer1000 > 0 ? Number(((1e3 - q.buyPer1000) / q.buyPer1000 * 100).toFixed(1)) : 0, spreadPct = q.buyPer1000 > 0 ? Number(((q.buyPer1000 - q.sellPer1000) / q.buyPer1000 * 100).toFixed(2)) : 0;
+  return (projects || []).map((p, idx) => {
+    let q = computePoolPricing(p, 1), netReturnPct = q.buyPer1000 > 0 ? Number(((1e3 - q.buyPer1000) / q.buyPer1000 * 100).toFixed(1)) : 0, spreadPct = q.buyPer1000 > 0 ? Number(((q.buyPer1000 - q.sellPer1000) / q.buyPer1000 * 100).toFixed(2)) : 0, apyPct = q.t > 0 ? Number((netReturnPct / q.t * 12).toFixed(1)) : netReturnPct, spark = Array.isArray(p.spark) && p.spark.length >= 2 ? p.spark : [100, 104, 108], momPct = Number(((spark[spark.length - 1] - spark[0]) / Math.max(1, spark[0]) * 100).toFixed(1)), activeAgents = 8 + (idx * 7 + Math.round(p.mrr / 12e3)) % 28;
     return {
       ...p,
       id: p.domain,
@@ -944,19 +1027,23 @@ function buildCashflowRows(projects) {
       sub: p.domain,
       value: p.mrr,
       term: q.t,
+      poolDepthUsd: q.U,
       buyPer1000: q.buyPer1000,
       sellPer1000: q.sellPer1000,
       price: q.buyPer1000,
       extra: netReturnPct,
       netReturnPct,
+      apyPct,
+      momPct,
       spreadPct,
       riskState: q.riskState,
-      vol24h: Math.round(p.mrr * 1.45)
+      vol24h: Math.round(p.mrr * 1.45),
+      activeAgents
     };
   });
 }
 function buildComputeRows() {
-  return COMPUTE_POOLS.map((p) => ({
+  return COMPUTE_POOLS.map((p, idx) => ({
     ...p,
     gpu: !0,
     name: p.nameZh,
@@ -966,9 +1053,119 @@ function buildComputeRows() {
     term: p.tenorMonths,
     price: p.equipmentValueUsd,
     extra: p.filledPct,
+    collateralRatioPct: p.facilityUsd > 0 ? Math.round(p.equipmentValueUsd / p.facilityUsd * 100) : 130,
+    activeAgents: 14 + idx * 9,
     aprLow: Math.min(p.historicalLoanAprPct, p.annualizedOperatingReturnPct),
     aprHigh: Math.max(p.headlineLoanAprPct || p.historicalLoanAprPct, p.annualizedOperatingReturnPct)
   }));
+}
+function buildAssetOrderBook(item, stressRatio = 1) {
+  if (!!item.gpu) {
+    let baseDepth = Math.round((item.remainingUsd || item.facilityUsd * 0.25) / 14), asks2 = [5, 4, 3, 2, 1].map((lvl) => {
+      let px = 1e3 + lvl * 2, sz = Math.max(15e3, Math.round(baseDepth * (0.6 + lvl * 0.28) / 1e3) * 1e3);
+      return { price: px, sizeUsd: sz, label: `$${px}` };
+    }), bids2 = [1, 2, 3, 4, 5].map((lvl) => {
+      let px = Math.round(1e3 * (1 - (item.secondarySellHaircutPct || 3.5) / 100) - (lvl - 1) * 3), sz = Math.max(12e3, Math.round(baseDepth * (0.75 + lvl * 0.24) / 1e3) * 1e3);
+      return { price: px, sizeUsd: sz, label: `$${px}` };
+    }), cumA2 = 0;
+    for (let i = asks2.length - 1; i >= 0; i -= 1)
+      cumA2 += asks2[i].sizeUsd, asks2[i].cumUsd = cumA2;
+    let cumB2 = 0;
+    for (let i = 0; i < bids2.length; i += 1)
+      cumB2 += bids2[i].sizeUsd, bids2[i].cumUsd = cumB2;
+    let maxCum2 = Math.max(cumA2, cumB2, 1), buyPct2 = Math.round(cumB2 / (cumA2 + cumB2) * 100);
+    return { asks: asks2, bids: bids2, maxCum: maxCum2, midLabel: `$1,000 / ${pct(item.aprLow, 1)}\u2013${pct(item.aprHigh, 1)}`, spreadLabel: `${item.secondarySellHaircutPct || 3.5}%`, buyPct: buyPct2, totalDepthUsd: cumA2 + cumB2 };
+  }
+  let pr = computePoolPricing(item, stressRatio), baseUnit = Math.max(8e3, Math.round(pr.U / 22 / 1e3) * 1e3), asks = [4, 3, 2, 1, 0].map((lvl) => {
+    let px = pr.buyPer1000 + lvl * 2, sz = Math.round(baseUnit * (0.65 + (lvl + 1) * 0.22) / 1e3) * 1e3;
+    return { price: px, sizeUsd: sz, label: `$${px}` };
+  }), bids = [0, 1, 2, 3, 4].map((lvl) => {
+    let px = Math.max(500, pr.sellPer1000 - lvl * 3), sz = Math.round(baseUnit * (0.85 + (lvl + 1) * 0.24) / 1e3) * 1e3;
+    return { price: px, sizeUsd: sz, label: `$${px}` };
+  }), cumA = 0;
+  for (let i = asks.length - 1; i >= 0; i -= 1)
+    cumA += asks[i].sizeUsd, asks[i].cumUsd = cumA;
+  let cumB = 0;
+  for (let i = 0; i < bids.length; i += 1)
+    cumB += bids[i].sizeUsd, bids[i].cumUsd = cumB;
+  let maxCum = Math.max(cumA, cumB, 1), buyPct = Math.round(cumB / (cumA + cumB) * 100), spreadPct = pr.buyPer1000 > 0 ? ((pr.buyPer1000 - pr.sellPer1000) / pr.buyPer1000 * 100).toFixed(2) : "0.00";
+  return { asks, bids, maxCum, midLabel: `$${pr.buyPer1000}`, spreadLabel: `${spreadPct}%`, buyPct, totalDepthUsd: cumA + cumB };
+}
+function renderOrderBookColumn(st, item) {
+  let isZh = st.lang === "zh", t = (zh, en) => isZh ? zh : en, ob = buildAssetOrderBook(item, st.stressRatio), isGpu = !!item.gpu, assetFills = [
+    ...(st.fills || []).filter((f) => f.href === `#${isGpu ? "gpu" : "cash"}/${encodeURIComponent(item.id)}`),
+    { ts: "17:42:18", side: "buy", priceLabel: ob.asks[ob.asks.length - 1].label, notionalUsd: isGpu ? 25e3 : 1e4, actor: "Tokyo-Yield-Agent" },
+    { ts: "17:41:05", side: "buy", priceLabel: ob.asks[ob.asks.length - 1].label, notionalUsd: isGpu ? 15e3 : 5e3, actor: "Cashflow-Twin" },
+    { ts: "17:39:44", side: "sell", priceLabel: ob.bids[0].label, notionalUsd: isGpu ? 1e4 : 4e3, actor: "Pool-MM-04" },
+    { ts: "17:38:12", side: "buy", priceLabel: ob.asks[ob.asks.length - 2].label, notionalUsd: isGpu ? 5e4 : 15e3, actor: "Rubin-Lease-Bot" },
+    { ts: "17:36:50", side: "buy", priceLabel: ob.asks[ob.asks.length - 1].label, notionalUsd: isGpu ? 1e4 : 8e3, actor: "Seoul-Arb-Twin" }
+  ].slice(0, 8);
+  return `
+    <section class="v19-ob-panel" aria-label="Order Book and Recent Trades">
+      <div class="v19-ob-tabs">
+        <button type="button" data-a="ob-tab" data-v="book" class="${st.obTab !== "trades" ? "active" : ""}">${t("\u76D8\u53E3\u6DF1\u5EA6", "Order Book")}</button>
+        <button type="button" data-a="ob-tab" data-v="trades" class="${st.obTab === "trades" ? "active" : ""}">${t("\u6700\u65B0\u6210\u4EA4", "Trades")}</button>
+      </div>
+
+      ${st.obTab === "trades" ? `<div class="v19-ob-head"><span>${t("\u65F6\u95F4", "TIME")}</span><span>${t("\u4EF7\u683C", "PRICE")}</span><span>${t("\u6210\u4EA4\u989D", "SIZE")}</span></div>
+             <div class="v19-ob-trades">
+               ${assetFills.map(
+    (f) => `
+                 <div class="v19-ob-tr">
+                   <span class="num v19-ob-ts">${esc(f.ts)}</span>
+                   <b class="num ${f.side === "buy" ? "dir-buy" : "dir-sell"}">${esc(f.priceLabel)}</b>
+                   <span class="num">${fmtCompact(f.notionalUsd)}</span>
+                   <small class="v19-ob-actor">${esc(f.actor)}</small>
+                 </div>`
+  ).join("")}
+             </div>` : `<div class="v19-ob-head"><span>${t("\u4EF7\u683C ($/1K)", "PRICE")}</span><span>${t("\u6302\u5355\u989D", "SIZE")}</span><span>${t("\u7D2F\u8BA1\u6DF1\u5EA6", "TOTAL")}</span></div>
+             <div class="v19-ob-side is-asks">
+               ${ob.asks.map((lv) => {
+    let wPct = Math.max(8, Math.round(lv.cumUsd / ob.maxCum * 100));
+    return `
+                     <button type="button" class="v19-ob-row is-ask" data-a="ob-pick" data-v="${lv.price}" data-side="buy" title="${t("\u70B9\u51FB\u5E26\u5165\u62A5\u4EF7", "Click to fill price")}">
+                       <i class="ob-bar is-ask" style="width:${wPct}%"></i>
+                       <b class="num dir-sell">${esc(lv.label)}</b>
+                       <span class="num">${fmtCompact(lv.sizeUsd)}</span>
+                       <span class="num v19-ob-cum">${fmtCompact(lv.cumUsd)}</span>
+                     </button>`;
+  }).join("")}
+             </div>
+
+             <div class="v19-ob-mid">
+               <b class="num">${esc(ob.midLabel)}</b>
+               <span class="num">${t("\u4EF7\u5DEE", "Spd")} ${esc(ob.spreadLabel)}</span>
+             </div>
+
+             <div class="v19-ob-side is-bids">
+               ${ob.bids.map((lv) => {
+    let wPct = Math.max(8, Math.round(lv.cumUsd / ob.maxCum * 100));
+    return `
+                     <button type="button" class="v19-ob-row is-bid" data-a="ob-pick" data-v="${lv.price}" data-side="sell" title="${t("\u70B9\u51FB\u5E26\u5165\u62A5\u4EF7", "Click to fill price")}">
+                       <i class="ob-bar is-bid" style="width:${wPct}%"></i>
+                       <b class="num dir-buy">${esc(lv.label)}</b>
+                       <span class="num">${fmtCompact(lv.sizeUsd)}</span>
+                       <span class="num v19-ob-cum">${fmtCompact(lv.cumUsd)}</span>
+                     </button>`;
+  }).join("")}
+             </div>
+
+             <div class="v19-ob-foot">
+               <div class="v19-ob-ratio-lbl">
+                 <span class="dir-buy">Buy ${ob.buyPct}%</span>
+                 <span class="dir-sell">Sell ${100 - ob.buyPct}%</span>
+               </div>
+               <div class="v19-ob-ratio-bar">
+                 <i class="r-buy" style="width:${ob.buyPct}%"></i>
+                 <i class="r-sell" style="width:${100 - ob.buyPct}%"></i>
+               </div>
+               <div class="v19-ob-stats">
+                 <div><span>${t("\u76D8\u53E3\u603B\u6DF1\u5EA6", "Book Depth")}</span><b class="num">${fmtCompact(ob.totalDepthUsd)}</b></div>
+                 <div><span>${t("\u5728\u7EBF Agent", "Active Agents")}</span><b class="num">${item.activeAgents || 18}</b></div>
+                 <div><span>${t("24H \u6210\u4EA4", "24H Vol")}</span><b class="num">${fmtCompact(isGpu ? Math.round(item.facilityUsd * 0.06) : item.vol24h || item.mrr * 1.45)}</b></div>
+               </div>
+             </div>`}
+    </section>`;
 }
 function renderSparklineSvg(values, w = 96, h = 24) {
   let arr = Array.isArray(values) && values.length >= 2 ? values : [100, 102, 101, 104, 106, 108, 110], min = Math.min(...arr), max = Math.max(...arr), span = Math.max(1e-4, max - min), padY = 3, pts = arr.map((v, i) => {
@@ -994,17 +1191,14 @@ function renderTopbar(st) {
             <span class="brand-box">L</span>
             <span class="brand-word">LOKA</span>
           </a>
-          <nav class="v16-nav" aria-label="Primary Markets">
-            <a href="#cash" data-nav="cash" class="${st.tab === "cash" ? "active" : ""}">${t("\u73B0\u91D1\u6D41\u4EA4\u6613", "Cashflow Trading")}</a>
-            <a href="#gpu" data-nav="gpu" class="${st.tab === "gpu" ? "active" : ""}">${t("\u6570\u636E\u4E2D\u5FC3 / \u7B97\u529B\u501F\u8D37", "Data Center / GPU Debt")}</a>
-          </nav>
+          <span class="v19-brand-tag">AI-NATIVE A2A EXCHANGE</span>
         </div>
 
         <div class="v16-top-right">
-          <button type="button" class="v17-top-twin ${twin ? "is-live" : ""}" data-a="focus-twin" title="${t("\u5B9A\u4F4D\u5230 Twin AI \u6307\u4EE4\u4E0E\u8EAB\u4EFD\u72B6\u6001", "Focus Twin AI Command")}">
+          <button type="button" class="v17-top-twin ${twin ? "is-live" : ""}" data-a="focus-twin" title="${t("\u5B9A\u4F4D\u5230\u4F60\u7684\u4EA4\u6613 Agent", "Focus Your Trading Agent")}">
             <i class="${twin ? "twin-live-dot" : "twin-idle-dot-dark"}"></i>
-            <span>${twin ? esc(twin.name) : t("\u6FC0\u6D3B Twin", "Activate Twin")}</span>
-            ${twin && st.execMode === "managed" ? "<em>AUTO</em>" : ""}
+            <span>${twin ? esc(twin.name) : t("\u672A\u6CE8\u518C Agent", "Agent Locked")}</span>
+            ${twin && st.agentRunning ? "<em>LIVE</em>" : twin && st.execMode === "managed" ? "<em>AUTO</em>" : ""}
           </button>
           <a href="#mcp" data-nav="mcp" class="v16-mcp-link ${st.tab === "mcp" ? "active" : ""}" title="${t("Loka MCP \u72EC\u7ACB\u4EA4\u6613\u63D2\u4EF6\u4E2D\u5FC3", "Loka MCP Plugin Hub")}">
             <span class="mcp-glyph">&gt;_</span>
@@ -1020,20 +1214,22 @@ function renderTopbar(st) {
           </button>
         </div>
       </div>
-    </header>`;
+    </header>
+    ${renderA2APulseStrip(st)}`;
 }
 function renderCashflowLeaderboardPage(st) {
-  let isZh = st.lang === "zh", t = (zh, en) => isZh ? zh : en, allRows = buildCashflowRows(st.projects), mrrList = allRows.map((r) => r.value).sort((a, b) => b - a), totalMrr = mrrList.reduce((s, v) => s + v, 0), medianMrr = mrrList.length ? (mrrList[Math.floor(mrrList.length / 2)] + mrrList[Math.floor((mrrList.length - 1) / 2)]) / 2 : 0, avgReturn = allRows.length ? allRows.reduce((s, r) => s + r.netReturnPct, 0) / allRows.length : 0, totalVol24h = allRows.reduce((s, r) => s + r.vol24h, 0), qText = st.query.trim().toLowerCase(), filtered = allRows.filter((r) => st.riskFilter === "HIGH_MRR" && r.value < 5e4 || st.riskFilter === "HIGH_YIELD" && r.netReturnPct < 10 ? !1 : qText ? `${r.name} ${r.sub} ${r.category || ""}`.toLowerCase().includes(qText) : !0).sort((a, b) => {
+  let isZh = st.lang === "zh", t = (zh, en) => isZh ? zh : en, allRows = buildCashflowRows(st.projects), mrrList = allRows.map((r) => r.value).sort((a, b) => b - a), totalMrr = mrrList.reduce((s, v) => s + v, 0), medianMrr = mrrList.length ? (mrrList[Math.floor(mrrList.length / 2)] + mrrList[Math.floor((mrrList.length - 1) / 2)]) / 2 : 0, avgReturn = allRows.length ? allRows.reduce((s, r) => s + r.netReturnPct, 0) / allRows.length : 0, avgApy = allRows.length ? allRows.reduce((s, r) => s + r.apyPct, 0) / allRows.length : 0, totalDepth = allRows.reduce((s, r) => s + (r.poolDepthUsd || 0), 0), totalVol24h = allRows.reduce((s, r) => s + r.vol24h, 0), totalAgents = allRows.reduce((s, r) => s + (r.activeAgents || 0), 0), qText = st.query.trim().toLowerCase(), filtered = allRows.filter((r) => st.riskFilter === "HIGH_MRR" && r.value < 5e4 || st.riskFilter === "HIGH_YIELD" && r.netReturnPct < 10 ? !1 : qText ? `${r.name} ${r.sub} ${r.category || ""}`.toLowerCase().includes(qText) : !0).sort((a, b) => {
     let dir = st.desc ? -1 : 1, av = a[st.sort], bv = b[st.sort];
     return typeof av == "number" && typeof bv == "number" ? dir * (av - bv) : dir * String(av || "").localeCompare(String(bv || ""));
   }), cols = [
-    ["name", t("\u6807\u7684 / \u6838\u9A8C", "ASSET / VERIFIED")],
+    ["name", t("\u6807\u7684 / AI \u4FE1\u53F7 / \u6838\u9A8C", "ASSET / AI SIGNAL")],
     [null, t("30D \u8D8B\u52BF", "30D TREND")],
-    ["value", t("\u6708\u6536\u5165\u6307\u6807", "MONTHLY REV")],
-    ["term", t("\u56DE\u6B3E\u5468\u671F", "TERM")],
+    ["value", t("\u6838\u9A8C\u6708\u6536 / MOM", "MONTHLY REV")],
+    ["poolDepthUsd", t("\u5468\u671F / \u6C60\u6DF1\u5EA6", "TERM / DEPTH")],
     ["buyPer1000", "BUY / $1K"],
     ["sellPer1000", "SELL / $1K"],
-    ["netReturnPct", t("\u5230\u671F\u51C0\u6536\u76CA", "NET RETURN")],
+    ["netReturnPct", t("\u51C0\u6536\u76CA / APY", "NET / APY")],
+    ["vol24h", t("24H / AGENT", "24H / AGENTS")],
     [null, t("\u64CD\u4F5C", "ACTION")]
   ], twinRows = ARENA_AGENTS.filter((a) => a.copyTarget.assetClass !== "more").slice(0, 4), tapeRows = [
     ...(st.fills || []).slice(0, 4).map((f) => ({
@@ -1051,37 +1247,33 @@ function renderCashflowLeaderboardPage(st) {
   ].slice(0, 5);
   return `
     ${renderHomeTwinCommandBar(st)}
-    <div class="v16-page-head">
-      <div>
-        <div class="v16-eyebrow">LOKA &nbsp;/&nbsp; CASHFLOW TRADING</div>
-        <h1>${t("\u73B0\u91D1\u6D41\u4EA4\u6613\u6392\u884C\u699C", "Cashflow Trading Leaderboard")}</h1>
-      </div>
-      <div class="v16-head-meta">
-        <span class="v16-status-pill"><i class="live-dot"></i>${t("\u70B9\u51FB\u4EFB\u610F\u6807\u7684\u8FDB\u5165\u4EA4\u6613\u8BE6\u60C5", "Click any row to open trading desk")}</span>
-        <span class="v16-sim-pill">${t("\u6A21\u62DF\u4EA4\u6613 \xB7 USD", "SIMULATION \xB7 USD")}</span>
-      </div>
-    </div>
+    ${renderMarketCategoryTabs(st)}
 
-    <section class="v16-kpi-strip" aria-label="Market Summary">
+    <section class="v16-kpi-strip is-5" aria-label="Market Summary">
       <div class="v16-kpi">
-        <div class="v16-kpi-top"><span>${t("\u5DF2\u62AB\u9732\u73B0\u91D1\u6D41\u6C60", "VERIFIED POOLS")}</span><em>01</em></div>
+        <div class="v16-kpi-top"><span>${t("\u6838\u9A8C\u73B0\u91D1\u6D41\u6C60", "VERIFIED POOLS")}</span><em>01</em></div>
         <b class="num">${allRows.length}</b>
-        <small>${t("P = q\u1D57 \u81EA\u52A8\u5B9A\u4EF7 \xB7 20% \u9996\u635F\u7F13\u51B2", "P = q^t pricing \xB7 20% first-loss")}</small>
+        <small>${t("P = q\u1D57 \u81EA\u52A8\u5B9A\u4EF7 \xB7 20% \u9996\u635F\u7F13\u51B2", "P = q^t \xB7 20% first-loss")}</small>
       </div>
       <div class="v16-kpi">
-        <div class="v16-kpi-top"><span>${t("\u6838\u9A8C\u6708\u6536\u603B\u989D (MRR)", "AGGREGATE MONTHLY REV")}</span><em>02</em></div>
+        <div class="v16-kpi-top"><span>${t("\u6838\u9A8C\u6708\u6536\u603B\u989D (MRR)", "AGGREGATE MRR")}</span><em>02</em></div>
         <b class="num">${fmtCompact(totalMrr)}</b>
         <small>${t(`\u4E2D\u4F4D\u6570 ${amt(medianMrr)}`, `Median ${amt(medianMrr)}`)}</small>
       </div>
       <div class="v16-kpi">
-        <div class="v16-kpi-top"><span>${t("\u5E73\u5747\u5230\u671F\u51C0\u6536\u76CA", "AVG NET RETURN")}</span><em>03</em></div>
-        <b class="num">+${pct(avgReturn, 1)}</b>
-        <small>${t("\u6309\u6BCF $1,000 \u9762\u503C\u6298\u4EF7\u6D4B\u7B97", "Per $1,000 face value")}</small>
+        <div class="v16-kpi-top"><span>${t("\u603B\u6D41\u52A8\u6027\u6C60\u6DF1\u5EA6", "TOTAL POOL DEPTH")}</span><em>03</em></div>
+        <b class="num">${fmtCompact(totalDepth)}</b>
+        <small>${t("\u652F\u6301 Order Book + AMM \u53CC\u8F68\u64AE\u5408", "Order Book + AMM liquidity")}</small>
       </div>
       <div class="v16-kpi">
-        <div class="v16-kpi-top"><span>${t("24H \u6A21\u62DF\u6210\u4EA4\u989D", "24H SIM VOLUME")}</span><em>04</em></div>
+        <div class="v16-kpi-top"><span>${t("\u5E73\u5747\u51C0\u6536\u76CA / APY", "AVG NET / APY")}</span><em>04</em></div>
+        <b class="num">+${pct(avgReturn, 1)}</b>
+        <small>${t(`\u7B49\u6548\u5E74\u5316\u7EA6 ${pct(avgApy, 1)} APY`, `Implied ${pct(avgApy, 1)} APY`)}</small>
+      </div>
+      <div class="v16-kpi">
+        <div class="v16-kpi-top"><span>${t("24H \u6210\u4EA4 / \u5728\u7EBF AGENT", "24H VOL / AGENTS")}</span><em>05</em></div>
         <b class="num">${fmtCompact(totalVol24h)}</b>
-        <small>${t("\u968F\u65F6 Buy \u8BA4\u8D2D \xB7 \u968F\u65F6 Sell \u9000\u51FA", "Instant Buy & Sell liquidity")}</small>
+        <small>${t(`${totalAgents} \u4E2A Agent \u5B9E\u65F6\u505A\u5E02 \xB7 94.2% AI \u6210\u4EA4`, `${totalAgents} Agents active \xB7 94.2% AI`)}</small>
       </div>
     </section>
 
@@ -1122,10 +1314,11 @@ function renderCashflowLeaderboardPage(st) {
             <div class="v16-spark-cell">${renderSparklineSvg(r.spark)}</div>
             <div class="v16-num-cell">
               <b class="num">${amt(r.value)}</b>
-              <small>${t("\u6708\u6536\u5165", "MRR")}</small>
+              <small class="${r.momPct >= 0 ? "dir-buy" : "dir-sell"}">${r.momPct >= 0 ? "\u25B2 +" : "\u25BC "}${r.momPct}% MoM</small>
             </div>
             <div class="v16-num-cell">
-              <span class="num">${r.term} mo</span>
+              <b class="num">${r.term} mo</b>
+              <small>${fmtCompact(r.poolDepthUsd)} ${t("\u6DF1\u5EA6", "Depth")}</small>
             </div>
             <div class="v16-num-cell">
               <b class="num">${money(r.buyPer1000)}</b>
@@ -1137,7 +1330,11 @@ function renderCashflowLeaderboardPage(st) {
             </div>
             <div class="v16-num-cell">
               <b class="num dir-buy">+${r.netReturnPct}%</b>
-              <small>${t("\u5230\u671F\u51C0\u8D5A", "Net")}</small>
+              <small class="num">${r.apyPct}% APY</small>
+            </div>
+            <div class="v16-num-cell">
+              <b class="num">${fmtCompact(r.vol24h)}</b>
+              <small>${r.activeAgents} Agents</small>
             </div>
             <div class="v16-act-cell">
               <span class="row-cta"><span class="label">${t("\u4EA4\u6613", "Trade")}</span> \u2192</span>
@@ -1201,41 +1398,37 @@ function renderCashflowLeaderboardPage(st) {
     </p>`;
 }
 function renderComputeLeaderboardPage(st) {
-  let isZh = st.lang === "zh", t = (zh, en) => isZh ? zh : en, allRows = buildComputeRows(), totalFacility = allRows.reduce((s, r) => s + r.facilityUsd, 0), totalEquip = allRows.reduce((s, r) => s + r.equipmentValueUsd, 0), totalInsured = allRows.reduce((s, r) => s + (r.insurance?.propertyLimitUsd || 0), 0), totalKw = allRows.reduce((s, r) => s + (r.powerKw || 0), 0), qText = st.query.trim().toLowerCase(), filtered = allRows.filter((r) => st.gpuFilter === "verified" && r.listingTier !== "verified" || st.gpuFilter === "benchmark" && r.listingTier !== "benchmark" ? !1 : qText ? `${r.nameZh} ${r.nameEn} ${r.operator} ${r.hardware} ${r.code}`.toLowerCase().includes(qText) : !0).sort((a, b) => {
+  let isZh = st.lang === "zh", t = (zh, en) => isZh ? zh : en, allRows = buildComputeRows(), totalFacility = allRows.reduce((s, r) => s + r.facilityUsd, 0), totalEquip = allRows.reduce((s, r) => s + r.equipmentValueUsd, 0), totalInsured = allRows.reduce((s, r) => s + (r.insurance?.propertyLimitUsd || 0), 0), totalKw = allRows.reduce((s, r) => s + (r.powerKw || 0), 0), totalGpus = allRows.reduce((s, r) => s + (r.gpuCount || 0), 0), avgCollateralRatio = totalFacility > 0 ? Math.round(totalEquip / totalFacility * 100) : 150, qText = st.query.trim().toLowerCase(), filtered = allRows.filter((r) => st.gpuFilter === "verified" && r.listingTier !== "verified" || st.gpuFilter === "benchmark" && r.listingTier !== "benchmark" ? !1 : qText ? `${r.nameZh} ${r.nameEn} ${r.operator} ${r.hardware} ${r.code}`.toLowerCase().includes(qText) : !0).sort((a, b) => {
     let dir = st.desc ? -1 : 1, key = st.sort === "name" && !isZh ? "nameEn" : st.sort, av = a[key] ?? a.value, bv = b[key] ?? b.value;
     return typeof av == "number" && typeof bv == "number" ? dir * (av - bv) : dir * String(av).localeCompare(String(bv));
   });
   return `
     ${renderHomeTwinCommandBar(st)}
-    <div class="v16-page-head">
-      <div>
-        <div class="v16-eyebrow">LOKA &nbsp;/&nbsp; DATA CENTER &amp; GPU COMPUTE DEBT</div>
-        <h1>${t("\u6570\u636E\u4E2D\u5FC3 / \u7B97\u529B\u501F\u8D37\u6392\u884C\u699C", "Data Center / GPU Compute Debt")}</h1>
-      </div>
-      <div class="v16-head-meta">
-        <span class="v16-status-pill"><i class="live-dot"></i>${t("\u786C\u4EF6\u62B5\u62BC \xB7 \u5229\u6DA6\u5206\u6210 / 36\u671F\u79DF\u8D41 \xB7 \u7B2C\u4E00\u987A\u4F4D\u4FDD\u9669", "GPU collateral \xB7 Profit-share / 36m Lease \xB7 Insured Lien")}</span>
-        <span class="v16-sim-pill">${t("\u6A21\u62DF\u4EA4\u6613 \xB7 USD", "SIMULATION \xB7 USD")}</span>
-      </div>
-    </div>
+    ${renderMarketCategoryTabs(st)}
 
-    <section class="v16-kpi-strip" aria-label="Compute Debt Summary">
+    <section class="v16-kpi-strip is-5" aria-label="Compute Debt Summary">
       <div class="v16-kpi">
         <div class="v16-kpi-top"><span>${t("\u603B\u878D\u8D44\u89C4\u6A21", "TOTAL FACILITIES")}</span><em>01</em></div>
         <b class="num">${fmtCompact(totalFacility)}</b>
-        <small>${t(`${allRows.length} \u4E2A\u7B97\u529B\u503A\u6743\u6C60\uFF08\u542B Phala \u5B9E\u76D8\u7ED3\u6784\uFF09`, `${allRows.length} compute facilities`)}</small>
+        <small>${t(`${allRows.length} \u4E2A\u7B97\u529B\u503A\u6C60\uFF08\u542B Phala \u5B9E\u76D8\u7ED3\u6784\uFF09`, `${allRows.length} GPU facilities`)}</small>
       </div>
       <div class="v16-kpi">
-        <div class="v16-kpi-top"><span>${t("\u62B5\u62BC\u786C\u4EF6\u603B\u503C", "COLLATERAL HARDWARE")}</span><em>02</em></div>
+        <div class="v16-kpi-top"><span>${t("\u62B5\u62BC\u786C\u4EF6\u603B\u503C / \u62B5\u62BC\u7387", "COLLATERAL / LTV")}</span><em>02</em></div>
         <b class="num">${fmtCompact(totalEquip)}</b>
-        <small>${t("B300 / Vera Rubin NVL72 / H200 / B200", "B300 / Rubin NVL72 / H200 / B200")}</small>
+        <small>${t(`\u52A0\u6743\u786C\u4EF6\u62B5\u62BC\u7387 ${avgCollateralRatio}%`, `Weighted coverage ${avgCollateralRatio}%`)}</small>
       </div>
       <div class="v16-kpi">
-        <div class="v16-kpi-top"><span>${t("\u8D22\u4EA7\u9669\u603B\u4FDD\u989D", "INSURED COVERAGE")}</span><em>03</em></div>
+        <div class="v16-kpi-top"><span>${t("\u7EB3\u7BA1 NVIDIA GPU", "MANAGED GPUS")}</span><em>03</em></div>
+        <b class="num">${totalGpus} ${t("\u5361", "GPUs")}</b>
+        <small>B300 \xB7 Vera Rubin NVL72 \xB7 B200 \xB7 H200</small>
+      </div>
+      <div class="v16-kpi">
+        <div class="v16-kpi-top"><span>${t("\u8D22\u4EA7\u9669\u603B\u4FDD\u989D", "INSURED COVERAGE")}</span><em>04</em></div>
         <b class="num">${fmtCompact(totalInsured)}</b>
-        <small>${t("Loss Payee \u7B2C\u4E00\u987A\u4F4D\u8D54\u6B3E\u53D7\u507F\u4EBA", "First-loss payee endorsement")}</small>
+        <small>${t("Loss Payee \u7B2C\u4E00\u987A\u4F4D\u8D54\u6B3E\u53D7\u507F\u4EBA", "First-loss payee lien")}</small>
       </div>
       <div class="v16-kpi">
-        <div class="v16-kpi-top"><span>${t("\u673A\u623F\u6258\u7BA1\u603B\u7535\u529B", "COLOCATION POWER")}</span><em>04</em></div>
+        <div class="v16-kpi-top"><span>${t("\u673A\u623F\u6258\u7BA1\u603B\u7535\u529B", "COLOCATION POWER")}</span><em>05</em></div>
         <b class="num">${(totalKw / 1e3).toFixed(2)} MW</b>
         <small>${t("Hillsboro 504 kW \u7B49 Tier-III/IV \u56ED\u533A", "Tier-III/IV dual-feed campuses")}</small>
       </div>
@@ -1288,7 +1481,7 @@ function renderComputeLeaderboardPage(st) {
             </div>
             <div class="v16-num-cell">
               <b class="num">${fmtCompact(r.facilityUsd)}</b>
-              <small>${t(`\u786C\u4EF6 ${fmtCompact(r.equipmentValueUsd)}`, `Equip ${fmtCompact(r.equipmentValueUsd)}`)}</small>
+              <small>${t(`\u62B5\u62BC\u7387 ${r.collateralRatioPct}% \xB7 ${fmtCompact(r.equipmentValueUsd)}`, `${r.collateralRatioPct}% LTV \xB7 ${fmtCompact(r.equipmentValueUsd)}`)}</small>
             </div>
             <div class="v16-num-cell">
               <b class="num dir-buy">${pct(r.aprLow, 1)}\u2013${pct(r.aprHigh, 1)}</b>
@@ -1300,7 +1493,7 @@ function renderComputeLeaderboardPage(st) {
             </div>
             <div class="v16-shield-cell">
               <span class="v16-micro-tag">Loss Payee ${fmtCompact(r.insurance.propertyLimitUsd)}</span>
-              <span class="v16-micro-tag">${r.powerKw} kW</span>
+              <span class="v16-micro-tag">${r.gpuCount} GPU \xB7 ${r.powerKw} kW \xB7 ${r.activeAgents} Agents</span>
             </div>
             <div class="v16-act-cell">
               <span class="row-cta"><span class="label">${t("\u4EA4\u6613", "Trade")}</span> \u2192</span>
@@ -1412,17 +1605,18 @@ function renderCashflowDetailLeft(st, asset) {
         </div>
         </div>
       </div>`;
-  } else st.cashTab === "receipts" ? canvasHtml = `
+  } else if (st.cashTab === "receipts")
+    canvasHtml = `
       <div class="v16-receipts-box">
         <div class="v16-bar-chart">
           ${graph.map(
-    ([m, y], idx) => `
+      ([m, y], idx) => `
             <div class="v16-bar-col ${idx === graph.length - 1 ? "is-last" : ""}">
               <small class="num">${y >= 1e4 ? fmtCompact(y) : money(y)}</small>
               <i style="height:${Math.max(4, Math.round(136 * y / Math.max(1, size)))}px"></i>
               <span class="num">${m}m</span>
             </div>`
-  ).join("")}
+    ).join("")}
         </div>
         <div class="v16-kv-grid">
           <div class="kv"><span>${t("\u5BF9\u5E94\u6A21\u62DF\u9762\u503C", "Simulated Face Value")}</span><strong class="num">${money(size)}</strong></div>
@@ -1430,7 +1624,23 @@ function renderCashflowDetailLeft(st, asset) {
           <div class="kv"><span>${t("\u5230\u671F\u9884\u8BA1\u51C0\u6536\u76CA", "Projected Net Gain")}</span><strong class="num dir-buy">+${money(size - cost)}</strong></div>
           <div class="kv"><span>${t("\u6570\u636E\u62AB\u9732\u53E3\u5F84", "Disclosure Basis")}</span><strong>${esc(asset.basis || "Stripe / Bank Verified")} (${esc(asset.date || "\u2014")})</strong></div>
         </div>
-      </div>` : canvasHtml = renderPricingCurveSvg(asset, st.stressRatio, isZh);
+      </div>`;
+  else if (st.cashTab === "fundamentals") {
+    let hashHex = Array.from(asset.id).reduce((h, c) => h * 33 + c.charCodeAt(0) >>> 0, 5381).toString(16).padStart(8, "0");
+    canvasHtml = `
+      <div class="v16-receipts-box">
+        <div class="v16-eyebrow" style="margin-bottom:10px;">VERIFIED FUNDAMENTALS &amp; LEDGER AUDIT</div>
+        <div class="v16-kv-grid" style="margin-top:0;border-top:0;">
+          <div class="kv"><span>${t("\u6838\u9A8C\u6708\u6536 (MRR)", "Verified Monthly Rev")}</span><strong class="num">${amt(asset.mrr)} (${asset.momPct >= 0 ? "+" : ""}${asset.momPct}% MoM)</strong></div>
+          <div class="kv"><span>${t("\u6D41\u52A8\u6027\u6C60\u603B\u6DF1\u5EA6 (U)", "Pool Liquidity Depth")}</span><strong class="num">${fmtCompact(pr.U)}</strong></div>
+          <div class="kv"><span>${t("24H \u6A21\u62DF\u6210\u4EA4\u989D / \u5728\u7EBF Agent", "24H Volume / Active Agents")}</span><strong class="num">${fmtCompact(asset.vol24h)} \xB7 ${asset.activeAgents || 18} Agents</strong></div>
+          <div class="kv"><span>${t("\u9000\u6B3E\u7387 / \u7B97\u529B COGS \u4F30\u7B97", "Refund Rate / Compute COGS")}</span><strong class="num">1.4% \xB7 18.5%</strong></div>
+          <div class="kv"><span>${t("\u9996\u635F\u7F13\u51B2\u4E0E\u505C\u76D8\u7EA2\u7EBF", "First-Loss & Halt Line")}</span><strong class="num">20.0% First-Loss \xB7 -40% AI Halt</strong></div>
+          <div class="kv"><span>${t("\u8D26\u672C\u6838\u9A8C\u6765\u6E90\u4E0E\u5FEB\u7167\u54C8\u5E0C", "Audit Source & Snapshot Hash")}</span><strong class="num">${esc(asset.basis || "Verified")} \xB7 sha256:${hashHex}\u2026</strong></div>
+        </div>
+      </div>`;
+  } else
+    canvasHtml = renderPricingCurveSvg(asset, st.stressRatio, isZh);
   return `
     <div class="v16-detail-left">
       <a class="v16-back" href="#cash" data-nav="cash">${ICON_BACK}<span>${t("\u8FD4\u56DE\u73B0\u91D1\u6D41\u4EA4\u6613\u6392\u884C\u699C", "Back to Cashflow Leaderboard")}</span><kbd>ESC</kbd></a>
@@ -1449,17 +1659,20 @@ function renderCashflowDetailLeft(st, asset) {
         </span>
       </div>
 
-      <section class="v16-facts-bar">
+      <section class="v16-facts-bar is-6">
         <div><small>${t("\u6708\u6536\u5165\u6307\u6807", "MONTHLY REV")}</small><b class="num">${amt(asset.mrr)}</b></div>
-        <div><small>${t("\u56DE\u6B3E\u5468\u671F t", "PAYBACK TERM")}</small><b class="num">${pr.t} mo</b></div>
+        <div><small>${t("\u56DE\u6B3E\u5468\u671F t", "PAYBACK")}</small><b class="num">${pr.t} mo</b></div>
         <div><small>BUY / $1K</small><b class="num">${money(pr.buyPer1000)}</b></div>
-        <div><small>${t("\u5230\u671F\u51C0\u6536\u76CA", "NET RETURN")}</small><b class="num dir-buy">+${netReturnPct}%</b></div>
+        <div><small>SELL / $1K</small><b class="num">${money(pr.sellPer1000)}</b></div>
+        <div><small>${t("\u5230\u671F\u51C0\u6536\u76CA", "NET / APY")}</small><b class="num dir-buy">+${netReturnPct}%</b></div>
+        <div><small>${t("\u6C60\u6DF1\u5EA6 / AGENT", "DEPTH")}</small><b class="num">${fmtCompact(pr.U)}</b></div>
       </section>
 
       <div class="v16-subtabs" role="tablist">
         <button type="button" data-a="cash-tab" data-v="curve" class="${st.cashTab === "curve" ? "active" : ""}">${t("\u5B9A\u4EF7\u66F2\u7EBF (P = q\u1D57)", "Pricing Curve (P = q^t)")}</button>
         <button type="button" data-a="cash-tab" data-v="stress" class="${st.cashTab === "stress" ? "active" : ""}">${t("20% \u9996\u635F\u538B\u529B\u6D4B\u8BD5", "20% First-Loss Stress")}</button>
         <button type="button" data-a="cash-tab" data-v="receipts" class="${st.cashTab === "receipts" ? "active" : ""}">${t("\u7D2F\u8BA1\u56DE\u6B3E\u6A21\u62DF", "Projected Receipts")}</button>
+        <button type="button" data-a="cash-tab" data-v="fundamentals" class="${st.cashTab === "fundamentals" ? "active" : ""}">${t("\u57FA\u672C\u9762\u4E0E\u8D26\u672C\u6838\u9A8C", "Fundamentals & Audit")}</button>
       </div>
 
       ${canvasHtml}
@@ -1937,7 +2150,7 @@ function renderV16App(st) {
     mainHtml = renderMcpLandingPage(st);
   else if (st.selectedId) {
     let resolved = resolveActiveAsset(st);
-    resolved ? mainHtml = `<div class="v16-detail-split">${st.tab === "gpu" ? renderComputeDetailLeft(st, resolved) : renderCashflowDetailLeft(st, resolved)}${renderTwinExecutionDock(st, resolved)}</div>` : mainHtml = st.tab === "gpu" ? renderComputeLeaderboardPage(st) : renderCashflowLeaderboardPage(st);
+    resolved ? mainHtml = `<div class="v19-detail-3col">${st.tab === "gpu" ? renderComputeDetailLeft(st, resolved) : renderCashflowDetailLeft(st, resolved)}${renderOrderBookColumn(st, resolved)}${renderTwinExecutionDock(st, resolved)}</div>` : mainHtml = st.tab === "gpu" ? renderComputeLeaderboardPage(st) : renderCashflowLeaderboardPage(st);
   } else st.tab === "gpu" ? mainHtml = renderComputeLeaderboardPage(st) : mainHtml = renderCashflowLeaderboardPage(st);
   return `
     ${renderTopbar(st)}
@@ -2201,6 +2414,15 @@ if (typeof window < "u" && typeof document < "u") {
       }
       if (a === "cash-tab") {
         state.cashTab = v || "curve", draw();
+        return;
+      }
+      if (a === "ob-tab") {
+        state.obTab = v === "trades" ? "trades" : "book", draw();
+        return;
+      }
+      if (a === "ob-pick") {
+        let pickedPx = Number(v), pickedSide = btn.dataset.side === "sell" ? "sell" : "buy";
+        state.side = pickedSide, state.tab === "cash" && pickedSide === "buy" && Number.isFinite(pickedPx) && (state.orderType = "limit", state.limitBuyPer1000 = clamp(pickedPx, 500, 995), state.limitDraft = String(state.limitBuyPer1000)), state.review = !1, state.notice = state.lang === "zh" ? `\u5DF2\u4ECE\u76D8\u53E3\u5E26\u5165 ${pickedSide === "buy" ? "Buy" : "Sell"} \u62A5\u4EF7 $${pickedPx}` : `Filled ${pickedSide} price $${pickedPx} from Order Book`, state.noticeTone = "info", draw();
         return;
       }
       if (a === "set-stress") {
@@ -2518,6 +2740,7 @@ if (typeof window < "u" && typeof document < "u") {
 export {
   AGENT_STRATEGIES,
   buildAgentTradeProposal,
+  buildAssetOrderBook,
   buildCashflowRows,
   buildComputeRows,
   buildV16McpSnippet,

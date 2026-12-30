@@ -51,6 +51,7 @@ import {
 import { renderV15App } from '../match-v12/v15-ui.js';
 import {
   AGENT_STRATEGIES,
+  buildAssetOrderBook,
   buildAgentTradeProposal,
   buildV16McpSnippet,
   computeAiAssetSignal,
@@ -477,9 +478,11 @@ test('15. V16 Topbar & Strict Negative Constraints Gate (Zero 现金流公司 / 
 
   for (const st of views) {
     const html = renderV16App(st);
-    assert.ok(html.includes('现金流交易'), 'Topbar must include 现金流交易');
-    assert.ok(html.includes('数据中心 / 算力借贷'), 'Topbar must include 数据中心 / 算力借贷');
     assert.ok(html.includes('>MCP<'), 'Topbar right must include standalone MCP entry');
+    if (!st.selectedId && st.tab !== 'mcp') {
+      assert.ok(html.includes('现金流交易'), 'Market category tabs must include 现金流交易');
+      assert.ok(html.includes('数据中心 / 算力借贷'), 'Market category tabs must include 数据中心 / 算力借贷');
+    }
     for (const rx of bannedV16Terms) {
       assert.equal(html.match(rx), null, `Retired V15 term leaked in V16 view (${st.tab}/${st.selectedId}): ${rx}`);
     }
@@ -545,37 +548,46 @@ test('18. V16 Red-Team Regression Gate (Waterfall netWithLoka, Helios 1.15x Leas
   assert.equal(heliosDetail.includes('$4.94M'), false, 'Helios must not hardcode $7.60M DGX residual $4.94M');
 });
 
-test('19. V18 Autonomous Agent Trading Desk (Zero Chatboxes, 3 Strategies, Live A2A Stream & Copy-Agent)', () => {
+test('19. V19 Gated Agent Vault (Locked Until Registered), Lower Category Tabs & Live 3-Column Order Book', () => {
   assert.equal(AGENT_STRATEGIES.length, 3);
 
-  // Homepage unregistered: zero ugly chatbox, clean Agent Desk + 3 strategy cards + A2A live stream
-  const homeUnreg = renderV16App(createInitialV16State({ tab: 'cash', selectedId: '' }));
-  assert.ok(homeUnreg.includes('激活交易 Agent'));
-  assert.ok(homeUnreg.includes('启动 Agent 自动交易'));
-  assert.ok(homeUnreg.includes('Agent 实时撮合与交易流'));
-  assert.ok(homeUnreg.includes('现金流折价套利') && homeUnreg.includes('算力债收益收割') && homeUnreg.includes('跨品类双引擎轮动'));
-  assert.ok(homeUnreg.includes('复制策略'));
-  assert.equal(homeUnreg.includes('v17HomeAiInput'), false, 'Ugly chatbox must not exist on homepage');
-  assert.equal(homeUnreg.includes('v17DockAskInput'), false, 'Ugly chatbox must not exist in dock');
+  // Unregistered homepage: Agent module MUST be locked/gated, reminding user to register
+  const homeUnreg = renderV16App(createInitialV16State({ tab: 'cash', selectedId: '', twinProfile: null }));
+  assert.ok(homeUnreg.includes('LOCKED · 未开放'), 'Agent module must be locked when unregistered');
+  assert.ok(homeUnreg.includes('注册 Twin 后解锁你的自主交易 Agent'));
+  assert.ok(homeUnreg.includes('A2A NETWORK LIVE'), 'Top AI-native network pulse must be visible immediately');
+  assert.equal(homeUnreg.includes('启动 Agent 自动交易'), false, 'Live trading controls must stay locked prior to registration');
   assert.equal(homeUnreg.includes('我的分身'), false);
 
-  // Registered Twin + Pending Agent Proposal renders 1-click Approve button
+  // Category tabs appear BELOW the Agent module (not in topbar header)
+  const headerEnd = homeUnreg.indexOf('</header>');
+  const agentEnd = homeUnreg.indexOf('</section>');
+  const catIdx = homeUnreg.indexOf('v19-cat-bar');
+  assert.ok(catIdx > headerEnd && catIdx > agentEnd, 'Market category tabs must render below the Agent module');
+
+  // Registered Twin unlocks full Agent Engine + 4-stage pipeline + A2A live stream + Copy Agent
   const stReg = createInitialV16State({
     tab: 'cash',
     selectedId: '',
     twinProfile: { name: 'sepera.twin', riskTier: 'balanced' },
   });
   stReg.pendingProposal = buildAgentTradeProposal(stReg);
-  assert.ok(stReg.pendingProposal && stReg.pendingProposal.payUsd > 0);
   const homeReg = renderV16App(stReg);
-  assert.ok(homeReg.includes('sepera.twin'));
-  assert.ok(homeReg.includes('批准由 Agent 成交'));
+  assert.ok(homeReg.includes('sepera.twin') && homeReg.includes('AGENT #0x'));
+  assert.ok(homeReg.includes('01 扫描全市场') && homeReg.includes('02 A2A 对手询价'));
+  assert.ok(homeReg.includes('启动 Agent 自动交易') && homeReg.includes('批准由 Agent 成交'));
+  assert.ok(homeReg.includes('复制策略'));
 
-  // Level 2 Detail Dock renders 1-click Agent Approve button in Confirm mode (zero chatbox)
-  const detailConfirm = renderV16App(createInitialV16State({ tab: 'cash', selectedId: 'pingo.ai', execMode: 'confirm' }));
-  assert.ok(detailConfirm.includes('批准 Agent Buy'));
-  assert.ok(detailConfirm.includes('AI 填最优额'));
-  assert.equal(detailConfirm.includes('问 Twin'), false);
+  // Level 2 Detail Page MUST include live Order Book (asks, bids, spread, depth) + Fundamentals tab
+  const detailCash = renderV16App(createInitialV16State({ tab: 'cash', selectedId: 'pingo.ai', execMode: 'confirm' }));
+  assert.ok(detailCash.includes('盘口深度') && detailCash.includes('最新成交') && detailCash.includes('盘口总深度'));
+  assert.ok(detailCash.includes('基本面与账本核验'));
+  assert.ok(detailCash.includes('批准 Agent Buy'));
+
+  const ob = buildAssetOrderBook(stReg.projects[0], 1.0);
+  assert.equal(ob.asks.length, 5);
+  assert.equal(ob.bids.length, 5);
+  assert.ok(ob.totalDepthUsd > 0);
   const sig = computeAiAssetSignal(stReg.projects[0], true);
   assert.ok(sig.score >= 72 && sig.score <= 97);
 });

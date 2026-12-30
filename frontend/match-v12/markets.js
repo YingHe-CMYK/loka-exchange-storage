@@ -73,8 +73,9 @@ export function createInitialV16State(overrides = {}) {
     sort: 'value',
     desc: true,
 
-    // Detail analytics state
-    cashTab: 'curve', // 'curve' | 'stress' | 'receipts'
+    // Detail analytics & Order Book state
+    cashTab: 'curve', // 'curve' | 'stress' | 'receipts' | 'fundamentals'
+    obTab: 'book', // 'book' | 'trades'
     stressRatio: 1.0, // 0.50 .. 1.50
     computeMode: 'profit_share', // 'profit_share' | 'lease'
     residualPct: 50, // 0 .. 100
@@ -513,49 +514,144 @@ export function buildAgentTradeProposal(st, specificItem = null) {
   };
 }
 
+function renderA2APulseStrip(st) {
+  const isZh = st.lang === 'zh';
+  const t = (zh, en) => (isZh ? zh : en);
+  const lastLog = (st.agentLog || [])[0];
+  const lastTxt = lastLog ? (isZh ? lastLog.textZh : lastLog.textEn) : '';
+  return `
+    <div class="v19-pulse-strip" aria-label="AI-Native A2A Network Status">
+      <div class="frame v19-pulse-inner">
+        <span class="v19-pulse-tag"><i class="live-dot"></i>A2A NETWORK LIVE</span>
+        <span class="v19-pulse-item">${t('在线交易 Agent', 'ACTIVE AGENTS')} <b class="num">312</b></span>
+        <span class="v19-pulse-item">${t('24H Agent 成交占比', 'AGENT SHARE')} <b class="num dir-buy">94.2%</b></span>
+        <span class="v19-pulse-item">${t('平均 A2A 询价', 'A2A LATENCY')} <b class="num">118ms</b></span>
+        <span class="v19-pulse-latest">${esc(lastTxt)}</span>
+      </div>
+    </div>`;
+}
+
+function renderMarketCategoryTabs(st) {
+  const isZh = st.lang === 'zh';
+  const t = (zh, en) => (isZh ? zh : en);
+  const cashCount = (st.projects || []).length;
+  const gpuCount = COMPUTE_POOLS.length;
+  return `
+    <div class="v19-cat-bar" role="tablist" aria-label="Asset Categories">
+      <div class="v19-cat-tabs">
+        <a href="#cash" data-nav="cash" class="v19-cat-tab ${st.tab === 'cash' ? 'active' : ''}">
+          <span>${t('现金流交易', 'Cashflow Trading')}</span>
+          <em class="num">${cashCount}</em>
+        </a>
+        <a href="#gpu" data-nav="gpu" class="v19-cat-tab ${st.tab === 'gpu' ? 'active' : ''}">
+          <span>${t('数据中心 / 算力借贷', 'Data Center / GPU Debt')}</span>
+          <em class="num">${gpuCount}</em>
+        </a>
+      </div>
+      <div class="v19-cat-meta">
+        <span class="v16-status-pill"><i class="live-dot"></i>${st.tab === 'gpu' ? t('硬件抵押 · 70%利润分成 / 36期租赁 · Loss Payee', 'GPU Collateral · Profit-Share / Lease · Loss Payee') : t('Stripe / 公开面板核验 · P = qᵗ 实时定价 · 20% 首损', 'Verified Cashflow · P = q^t Pricing · 20% First-Loss')}</span>
+        <span class="v16-sim-pill">${t('模拟交易 · USD', 'SIMULATION · USD')}</span>
+      </div>
+    </div>`;
+}
+
 function renderHomeTwinCommandBar(st) {
   const isZh = st.lang === 'zh';
   const t = (zh, en) => (isZh ? zh : en);
   const twin = getEffectiveTwin(st);
   const isManaged = st.execMode === 'managed';
+  const riskLabels = {
+    conservative: t('稳健', 'Conservative'),
+    balanced: t('平衡', 'Balanced'),
+    growth: t('进取', 'Growth'),
+  };
+
+  // Strict Gated / Locked State when User Has NOT Registered a Twin Agent
+  if (!twin) {
+    return `
+      <section class="v19-agent-locked" aria-label="Locked Autonomous Agent Module">
+        <div class="v19-lock-main">
+          <div class="v19-lock-head">
+            <span class="v19-agent-avatar is-locked" aria-hidden="true">◉</span>
+            <div>
+              <div class="v19-lock-kicker">AUTONOMOUS TRADING AGENT &nbsp;·&nbsp; <span class="v19-lock-pill">LOCKED · 未开放</span></div>
+              <h2>${t('注册 Twin 后解锁你的自主交易 Agent', 'Register Your Twin to Unlock Autonomous Agent Trading')}</h2>
+              <p>${t(
+                '当前处于访客只读态：自主交易 Agent、跨品类策略引擎、A2A 实时撮合流与托管熔断护栏仅对已注册 Twin 开放。下方排行榜数据可先自由浏览。',
+                'Guest preview: Autonomous Trading Agent, cross-asset strategies, and live A2A negotiation stream unlock immediately after 3-second Twin registration.'
+              )}</p>
+            </div>
+          </div>
+
+          <form class="v19-lock-form" id="v17HomeTwinForm">
+            <input id="v17HomeTwinName" type="text" maxlength="32" value="${esc(st.twinNameDraft)}" placeholder="${t('为你的交易 Agent 命名（如 sepera.twin）', 'Name your Trading Agent (e.g. sepera.twin)')}" autocomplete="off" required />
+            <div class="v19-lock-risks">
+              ${['conservative', 'balanced', 'growth']
+                .map(
+                  (rk) => `<button type="button" data-a="twin-risk" data-v="${rk}" class="${st.twinRiskDraft === rk ? 'active' : ''}">${riskLabels[rk]}</button>`
+                )
+                .join('')}
+            </div>
+            <button type="submit" class="solid v19-unlock-btn">${t('注册并解锁交易 Agent →', 'Register & Unlock Agent →')}</button>
+          </form>
+          ${st.notice && !st.selectedId ? `<div class="dock-notice is-${st.noticeTone}" style="margin-top:10px;" role="status">${esc(st.notice)}</div>` : ''}
+        </div>
+
+        <div class="v19-lock-preview" aria-hidden="true">
+          <div class="v19-lock-slot"><b>🔒 01 · ${t('自主策略引擎', 'Autonomous Strategy Engine')}</b><small>${t('现金流折价 / Phala 算力债 / 双引擎轮动', 'Cashflow Arb / GPU Debt / Dual Engine')}</small></div>
+          <div class="v19-lock-slot"><b>🔒 02 · ${t('A2A 对手询价流', 'Live A2A Negotiation Stream')}</b><small>${t('实时连接 13 现金流池 + 4 算力池 Agent', 'Live quotes across 17 pool agents')}</small></div>
+          <div class="v19-lock-slot"><b>🔒 03 · ${t('托管执行与 -40% 熔断', 'Managed Execution & -40% Guard')}</b><small>${t('支持全自动 Buy/Sell 或提案一键批准', 'Autonomous or 1-click proposal approval')}</small></div>
+        </div>
+      </section>`;
+  }
+
   const posValue = (st.positions || []).reduce((s, p) => s + (Number(p.units) || 0), 0);
   const estFloatingGain = Math.round(posValue * 0.094);
   const prop = st.pendingProposal;
+  const activeStage = st.agentRunning ? ((st.agentCycleCount % 4) + 1) : prop ? 2 : 1;
+  const agentHex = Array.from(twin.name).reduce((h, c) => (h * 31 + c.charCodeAt(0)) & 0xffff, 0xa9f2).toString(16).toUpperCase().padStart(4, '0');
 
   return `
     <section class="v18-agent-desk" aria-label="Autonomous Agent Trading Desk">
-      <!-- Left: Twin Agent Strategy & Live Control -->
+      <!-- Left: Living Twin Agent Persona, Pipeline & Strategy Controls -->
       <div class="v18-agent-left">
         <div class="v18-desk-top">
           <div class="v18-desk-id">
-            ${
-              twin
-                ? `
-              <span class="v17-twin-badge">
-                <i class="twin-live-dot"></i>
+            <span class="v19-agent-avatar ${st.agentRunning ? 'is-running' : ''}" aria-hidden="true">◉</span>
+            <div class="v19-agent-ident">
+              <div class="v19-agent-title-row">
                 <b>${esc(twin.name)}</b>
-                <em>${st.agentRunning ? t('自动交易中', 'RUNNING') : t('已就绪', 'READY')}</em>
-              </span>
-              <div class="v17-mode-pill" role="tablist">
-                <button type="button" data-a="exec-mode" data-v="managed" class="${isManaged ? 'active' : ''}">${t('托管', 'Managed')}</button>
-                <button type="button" data-a="exec-mode" data-v="confirm" class="${!isManaged ? 'active' : ''}">${t('确认', 'Confirm')}</button>
-              </div>`
-                : `
-              <form class="v17-inline-reg" id="v17HomeTwinForm">
-                <span class="v17-unreg-tag">○ ${t('未激活交易 Twin', 'Twin Inactive')}</span>
-                <input id="v17HomeTwinName" type="text" maxlength="32" value="${esc(st.twinNameDraft)}" placeholder="${t('输入 Twin 名称（如 sepera.twin）', 'Name your Twin (e.g. sepera.twin)')}" autocomplete="off" />
-                <button type="submit" class="solid v17-reg-btn">${t('激活交易 Agent', 'Activate Agent')}</button>
-              </form>`
-            }
+                <span class="v19-agent-id num">AGENT #0x${agentHex}</span>
+                <span class="v19-agent-state ${st.agentRunning ? 'is-run' : ''}">
+                  ${st.agentRunning ? t(`● 自动运行中 · 第 ${st.agentCycleCount} 轮`, `● RUNNING · CYCLE ${st.agentCycleCount}`) : t('● 在线待命', '● ONLINE READY')}
+                </span>
+              </div>
+              <small>${t(`风险档位：${riskLabels[twin.riskTier] || '平衡'} · 跨品类监控 13 现金流池 + 4 算力借贷池`, `${riskLabels[twin.riskTier] || 'Balanced'} · Monitoring 13 Cashflow + 4 GPU Pools`)}</small>
+            </div>
           </div>
           <div class="v18-desk-controls">
+            <div class="v17-mode-pill" role="tablist">
+              <button type="button" data-a="exec-mode" data-v="managed" class="${isManaged ? 'active' : ''}">${t('托管', 'Managed')}</button>
+              <button type="button" data-a="exec-mode" data-v="confirm" class="${!isManaged ? 'active' : ''}">${t('确认', 'Confirm')}</button>
+            </div>
             ${
               st.agentRunning
                 ? `<button type="button" class="v18-ctrl-btn" data-a="agent-pause">⏸ ${t('暂停', 'Pause')}</button>
                    <button type="button" class="dock-kill-btn" data-a="kill-managed">■ ${t('急停', 'STOP')}</button>`
-                : `<button type="button" class="solid v18-start-btn" data-a="agent-start">▶ ${t('启动 Agent 自动交易', 'Start Agent Trading')}</button>`
+                : `<button type="button" class="solid v18-start-btn" data-a="agent-start">▶ ${t('启动 Agent 自动交易', 'Start Agent')}</button>`
             }
           </div>
+        </div>
+
+        <div class="v19-pipeline" aria-label="Agent Decision Pipeline">
+          ${[
+            [1, t('01 扫描全市场', '01 SCAN POOLS')],
+            [2, t('02 A2A 对手询价', '02 A2A QUOTE')],
+            [3, t('03 护栏/首损核验', '03 GUARD CHECK')],
+            [4, t('04 自动 Buy/Sell', '04 SETTLE FILL')],
+          ]
+            .map(([n, lbl]) => `<span class="v19-pipe-step ${activeStage === n ? 'active' : ''}">${lbl}</span>`)
+            .join('<i class="v19-pipe-arr">→</i>')}
         </div>
 
         <div class="v18-strat-grid">
@@ -587,7 +683,7 @@ function renderHomeTwinCommandBar(st) {
             <span>${t('熔断', 'GUARD')} <b class="num">-40% ON</b></span>
           </div>
         </div>
-        ${st.notice && !st.selectedId ? `<div class="dock-notice is-${st.noticeTone}" style="margin-top:10px;" role="status">${esc(st.notice)}</div>` : ''}
+        ${st.notice && !st.selectedId ? `<div class="dock-notice is-${st.noticeTone}" style="margin-top:8px;" role="status">${esc(st.notice)}</div>` : ''}
       </div>
 
       <!-- Right: Live Agent-to-Agent Execution Stream & Pending Proposals -->
@@ -605,7 +701,7 @@ function renderHomeTwinCommandBar(st) {
             ? `<div class="v18-prop-box">
                 <div class="v18-prop-top">
                   <span class="v16-side-tag is-buy">Buy</span>
-                  <b>${esc(twin ? twin.name : 'Twin')} 提案：${esc(prop.assetName)} · ${money(prop.faceValue)}</b>
+                  <b>${esc(twin.name)} 提案：${esc(prop.assetName)} · ${money(prop.faceValue)}</b>
                   <span class="num dir-buy">${esc(prop.estGainLabel)}</span>
                 </div>
                 <small>${esc(prop.counterparty)} · ${esc(prop.reason)}</small>
@@ -635,10 +731,14 @@ function renderHomeTwinCommandBar(st) {
 }
 
 export function buildCashflowRows(projects) {
-  return (projects || []).map((p) => {
+  return (projects || []).map((p, idx) => {
     const q = computePoolPricing(p, 1.0);
     const netReturnPct = q.buyPer1000 > 0 ? Number((((1000 - q.buyPer1000) / q.buyPer1000) * 100).toFixed(1)) : 0;
     const spreadPct = q.buyPer1000 > 0 ? Number((((q.buyPer1000 - q.sellPer1000) / q.buyPer1000) * 100).toFixed(2)) : 0;
+    const apyPct = q.t > 0 ? Number(((netReturnPct / q.t) * 12).toFixed(1)) : netReturnPct;
+    const spark = Array.isArray(p.spark) && p.spark.length >= 2 ? p.spark : [100, 104, 108];
+    const momPct = Number((((spark[spark.length - 1] - spark[0]) / Math.max(1, spark[0])) * 100).toFixed(1));
+    const activeAgents = 8 + ((idx * 7 + Math.round(p.mrr / 12000)) % 28);
     return {
       ...p,
       id: p.domain,
@@ -646,20 +746,24 @@ export function buildCashflowRows(projects) {
       sub: p.domain,
       value: p.mrr,
       term: q.t,
+      poolDepthUsd: q.U,
       buyPer1000: q.buyPer1000,
       sellPer1000: q.sellPer1000,
       price: q.buyPer1000,
       extra: netReturnPct,
       netReturnPct,
+      apyPct,
+      momPct,
       spreadPct,
       riskState: q.riskState,
       vol24h: Math.round(p.mrr * 1.45),
+      activeAgents,
     };
   });
 }
 
 export function buildComputeRows() {
-  return COMPUTE_POOLS.map((p) => ({
+  return COMPUTE_POOLS.map((p, idx) => ({
     ...p,
     gpu: true,
     name: p.nameZh,
@@ -669,9 +773,161 @@ export function buildComputeRows() {
     term: p.tenorMonths,
     price: p.equipmentValueUsd,
     extra: p.filledPct,
+    collateralRatioPct: p.facilityUsd > 0 ? Math.round((p.equipmentValueUsd / p.facilityUsd) * 100) : 130,
+    activeAgents: 14 + idx * 9,
     aprLow: Math.min(p.historicalLoanAprPct, p.annualizedOperatingReturnPct),
     aprHigh: Math.max(p.headlineLoanAprPct || p.historicalLoanAprPct, p.annualizedOperatingReturnPct),
   }));
+}
+
+export function buildAssetOrderBook(item, stressRatio = 1.0) {
+  const isGpu = Boolean(item.gpu);
+  if (isGpu) {
+    const mid = 1000;
+    const baseDepth = Math.round((item.remainingUsd || item.facilityUsd * 0.25) / 14);
+    const asks = [5, 4, 3, 2, 1].map((lvl) => {
+      const px = mid + lvl * 2;
+      const sz = Math.max(15000, Math.round(baseDepth * (0.6 + lvl * 0.28) / 1000) * 1000);
+      return { price: px, sizeUsd: sz, label: `$${px}` };
+    });
+    const bids = [1, 2, 3, 4, 5].map((lvl) => {
+      const px = Math.round(mid * (1 - (item.secondarySellHaircutPct || 3.5) / 100) - (lvl - 1) * 3);
+      const sz = Math.max(12000, Math.round(baseDepth * (0.75 + lvl * 0.24) / 1000) * 1000);
+      return { price: px, sizeUsd: sz, label: `$${px}` };
+    });
+    let cumA = 0;
+    for (let i = asks.length - 1; i >= 0; i -= 1) {
+      cumA += asks[i].sizeUsd;
+      asks[i].cumUsd = cumA;
+    }
+    let cumB = 0;
+    for (let i = 0; i < bids.length; i += 1) {
+      cumB += bids[i].sizeUsd;
+      bids[i].cumUsd = cumB;
+    }
+    const maxCum = Math.max(cumA, cumB, 1);
+    const buyPct = Math.round((cumB / (cumA + cumB)) * 100);
+    return { asks, bids, maxCum, midLabel: `$1,000 / ${pct(item.aprLow, 1)}–${pct(item.aprHigh, 1)}`, spreadLabel: `${item.secondarySellHaircutPct || 3.5}%`, buyPct, totalDepthUsd: cumA + cumB };
+  }
+
+  const pr = computePoolPricing(item, stressRatio);
+  const baseUnit = Math.max(8000, Math.round(pr.U / 22 / 1000) * 1000);
+  const asks = [4, 3, 2, 1, 0].map((lvl) => {
+    const px = pr.buyPer1000 + lvl * 2;
+    const sz = Math.round(baseUnit * (0.65 + (lvl + 1) * 0.22) / 1000) * 1000;
+    return { price: px, sizeUsd: sz, label: `$${px}` };
+  });
+  const bids = [0, 1, 2, 3, 4].map((lvl) => {
+    const px = Math.max(500, pr.sellPer1000 - lvl * 3);
+    const sz = Math.round(baseUnit * (0.85 + (lvl + 1) * 0.24) / 1000) * 1000;
+    return { price: px, sizeUsd: sz, label: `$${px}` };
+  });
+  let cumA = 0;
+  for (let i = asks.length - 1; i >= 0; i -= 1) {
+    cumA += asks[i].sizeUsd;
+    asks[i].cumUsd = cumA;
+  }
+  let cumB = 0;
+  for (let i = 0; i < bids.length; i += 1) {
+    cumB += bids[i].sizeUsd;
+    bids[i].cumUsd = cumB;
+  }
+  const maxCum = Math.max(cumA, cumB, 1);
+  const buyPct = Math.round((cumB / (cumA + cumB)) * 100);
+  const spreadPct = pr.buyPer1000 > 0 ? (((pr.buyPer1000 - pr.sellPer1000) / pr.buyPer1000) * 100).toFixed(2) : '0.00';
+  return { asks, bids, maxCum, midLabel: `$${pr.buyPer1000}`, spreadLabel: `${spreadPct}%`, buyPct, totalDepthUsd: cumA + cumB };
+}
+
+function renderOrderBookColumn(st, item) {
+  const isZh = st.lang === 'zh';
+  const t = (zh, en) => (isZh ? zh : en);
+  const ob = buildAssetOrderBook(item, st.stressRatio);
+  const isGpu = Boolean(item.gpu);
+  const assetFills = [
+    ...(st.fills || []).filter((f) => f.href === `#${isGpu ? 'gpu' : 'cash'}/${encodeURIComponent(item.id)}`),
+    { ts: '17:42:18', side: 'buy', priceLabel: ob.asks[ob.asks.length - 1].label, notionalUsd: isGpu ? 25000 : 10000, actor: 'Tokyo-Yield-Agent' },
+    { ts: '17:41:05', side: 'buy', priceLabel: ob.asks[ob.asks.length - 1].label, notionalUsd: isGpu ? 15000 : 5000, actor: 'Cashflow-Twin' },
+    { ts: '17:39:44', side: 'sell', priceLabel: ob.bids[0].label, notionalUsd: isGpu ? 10000 : 4000, actor: 'Pool-MM-04' },
+    { ts: '17:38:12', side: 'buy', priceLabel: ob.asks[ob.asks.length - 2].label, notionalUsd: isGpu ? 50000 : 15000, actor: 'Rubin-Lease-Bot' },
+    { ts: '17:36:50', side: 'buy', priceLabel: ob.asks[ob.asks.length - 1].label, notionalUsd: isGpu ? 10000 : 8000, actor: 'Seoul-Arb-Twin' },
+  ].slice(0, 8);
+
+  return `
+    <section class="v19-ob-panel" aria-label="Order Book and Recent Trades">
+      <div class="v19-ob-tabs">
+        <button type="button" data-a="ob-tab" data-v="book" class="${st.obTab !== 'trades' ? 'active' : ''}">${t('盘口深度', 'Order Book')}</button>
+        <button type="button" data-a="ob-tab" data-v="trades" class="${st.obTab === 'trades' ? 'active' : ''}">${t('最新成交', 'Trades')}</button>
+      </div>
+
+      ${
+        st.obTab === 'trades'
+          ? `<div class="v19-ob-head"><span>${t('时间', 'TIME')}</span><span>${t('价格', 'PRICE')}</span><span>${t('成交额', 'SIZE')}</span></div>
+             <div class="v19-ob-trades">
+               ${assetFills
+                 .map(
+                   (f) => `
+                 <div class="v19-ob-tr">
+                   <span class="num v19-ob-ts">${esc(f.ts)}</span>
+                   <b class="num ${f.side === 'buy' ? 'dir-buy' : 'dir-sell'}">${esc(f.priceLabel)}</b>
+                   <span class="num">${fmtCompact(f.notionalUsd)}</span>
+                   <small class="v19-ob-actor">${esc(f.actor)}</small>
+                 </div>`
+                 )
+                 .join('')}
+             </div>`
+          : `<div class="v19-ob-head"><span>${t('价格 ($/1K)', 'PRICE')}</span><span>${t('挂单额', 'SIZE')}</span><span>${t('累计深度', 'TOTAL')}</span></div>
+             <div class="v19-ob-side is-asks">
+               ${ob.asks
+                 .map((lv) => {
+                   const wPct = Math.max(8, Math.round((lv.cumUsd / ob.maxCum) * 100));
+                   return `
+                     <button type="button" class="v19-ob-row is-ask" data-a="ob-pick" data-v="${lv.price}" data-side="buy" title="${t('点击带入报价', 'Click to fill price')}">
+                       <i class="ob-bar is-ask" style="width:${wPct}%"></i>
+                       <b class="num dir-sell">${esc(lv.label)}</b>
+                       <span class="num">${fmtCompact(lv.sizeUsd)}</span>
+                       <span class="num v19-ob-cum">${fmtCompact(lv.cumUsd)}</span>
+                     </button>`;
+                 })
+                 .join('')}
+             </div>
+
+             <div class="v19-ob-mid">
+               <b class="num">${esc(ob.midLabel)}</b>
+               <span class="num">${t('价差', 'Spd')} ${esc(ob.spreadLabel)}</span>
+             </div>
+
+             <div class="v19-ob-side is-bids">
+               ${ob.bids
+                 .map((lv) => {
+                   const wPct = Math.max(8, Math.round((lv.cumUsd / ob.maxCum) * 100));
+                   return `
+                     <button type="button" class="v19-ob-row is-bid" data-a="ob-pick" data-v="${lv.price}" data-side="sell" title="${t('点击带入报价', 'Click to fill price')}">
+                       <i class="ob-bar is-bid" style="width:${wPct}%"></i>
+                       <b class="num dir-buy">${esc(lv.label)}</b>
+                       <span class="num">${fmtCompact(lv.sizeUsd)}</span>
+                       <span class="num v19-ob-cum">${fmtCompact(lv.cumUsd)}</span>
+                     </button>`;
+                 })
+                 .join('')}
+             </div>
+
+             <div class="v19-ob-foot">
+               <div class="v19-ob-ratio-lbl">
+                 <span class="dir-buy">Buy ${ob.buyPct}%</span>
+                 <span class="dir-sell">Sell ${100 - ob.buyPct}%</span>
+               </div>
+               <div class="v19-ob-ratio-bar">
+                 <i class="r-buy" style="width:${ob.buyPct}%"></i>
+                 <i class="r-sell" style="width:${100 - ob.buyPct}%"></i>
+               </div>
+               <div class="v19-ob-stats">
+                 <div><span>${t('盘口总深度', 'Book Depth')}</span><b class="num">${fmtCompact(ob.totalDepthUsd)}</b></div>
+                 <div><span>${t('在线 Agent', 'Active Agents')}</span><b class="num">${item.activeAgents || 18}</b></div>
+                 <div><span>${t('24H 成交', '24H Vol')}</span><b class="num">${fmtCompact(isGpu ? Math.round(item.facilityUsd * 0.06) : item.vol24h || item.mrr * 1.45)}</b></div>
+               </div>
+             </div>`
+      }
+    </section>`;
 }
 
 function renderSparklineSvg(values, w = 96, h = 24) {
@@ -713,17 +969,14 @@ function renderTopbar(st) {
             <span class="brand-box">L</span>
             <span class="brand-word">LOKA</span>
           </a>
-          <nav class="v16-nav" aria-label="Primary Markets">
-            <a href="#cash" data-nav="cash" class="${st.tab === 'cash' ? 'active' : ''}">${t('现金流交易', 'Cashflow Trading')}</a>
-            <a href="#gpu" data-nav="gpu" class="${st.tab === 'gpu' ? 'active' : ''}">${t('数据中心 / 算力借贷', 'Data Center / GPU Debt')}</a>
-          </nav>
+          <span class="v19-brand-tag">AI-NATIVE A2A EXCHANGE</span>
         </div>
 
         <div class="v16-top-right">
-          <button type="button" class="v17-top-twin ${twin ? 'is-live' : ''}" data-a="focus-twin" title="${t('定位到 Twin AI 指令与身份状态', 'Focus Twin AI Command')}">
+          <button type="button" class="v17-top-twin ${twin ? 'is-live' : ''}" data-a="focus-twin" title="${t('定位到你的交易 Agent', 'Focus Your Trading Agent')}">
             <i class="${twin ? 'twin-live-dot' : 'twin-idle-dot-dark'}"></i>
-            <span>${twin ? esc(twin.name) : t('激活 Twin', 'Activate Twin')}</span>
-            ${twin && st.execMode === 'managed' ? '<em>AUTO</em>' : ''}
+            <span>${twin ? esc(twin.name) : t('未注册 Agent', 'Agent Locked')}</span>
+            ${twin && st.agentRunning ? '<em>LIVE</em>' : twin && st.execMode === 'managed' ? '<em>AUTO</em>' : ''}
           </button>
           <a href="#mcp" data-nav="mcp" class="v16-mcp-link ${st.tab === 'mcp' ? 'active' : ''}" title="${t('Loka MCP 独立交易插件中心', 'Loka MCP Plugin Hub')}">
             <span class="mcp-glyph">&gt;_</span>
@@ -739,7 +992,8 @@ function renderTopbar(st) {
           </button>
         </div>
       </div>
-    </header>`;
+    </header>
+    ${renderA2APulseStrip(st)}`;
 }
 
 function renderCashflowLeaderboardPage(st) {
@@ -754,7 +1008,12 @@ function renderCashflowLeaderboardPage(st) {
   const avgReturn = allRows.length
     ? allRows.reduce((s, r) => s + r.netReturnPct, 0) / allRows.length
     : 0;
+  const avgApy = allRows.length
+    ? allRows.reduce((s, r) => s + r.apyPct, 0) / allRows.length
+    : 0;
+  const totalDepth = allRows.reduce((s, r) => s + (r.poolDepthUsd || 0), 0);
   const totalVol24h = allRows.reduce((s, r) => s + r.vol24h, 0);
+  const totalAgents = allRows.reduce((s, r) => s + (r.activeAgents || 0), 0);
 
   const qText = st.query.trim().toLowerCase();
   const filtered = allRows
@@ -774,13 +1033,14 @@ function renderCashflowLeaderboardPage(st) {
     });
 
   const cols = [
-    ['name', t('标的 / 核验', 'ASSET / VERIFIED')],
+    ['name', t('标的 / AI 信号 / 核验', 'ASSET / AI SIGNAL')],
     [null, t('30D 趋势', '30D TREND')],
-    ['value', t('月收入指标', 'MONTHLY REV')],
-    ['term', t('回款周期', 'TERM')],
+    ['value', t('核验月收 / MOM', 'MONTHLY REV')],
+    ['poolDepthUsd', t('周期 / 池深度', 'TERM / DEPTH')],
     ['buyPer1000', 'BUY / $1K'],
     ['sellPer1000', 'SELL / $1K'],
-    ['netReturnPct', t('到期净收益', 'NET RETURN')],
+    ['netReturnPct', t('净收益 / APY', 'NET / APY')],
+    ['vol24h', t('24H / AGENT', '24H / AGENTS')],
     [null, t('操作', 'ACTION')],
   ];
 
@@ -803,37 +1063,33 @@ function renderCashflowLeaderboardPage(st) {
 
   return `
     ${renderHomeTwinCommandBar(st)}
-    <div class="v16-page-head">
-      <div>
-        <div class="v16-eyebrow">LOKA &nbsp;/&nbsp; CASHFLOW TRADING</div>
-        <h1>${t('现金流交易排行榜', 'Cashflow Trading Leaderboard')}</h1>
-      </div>
-      <div class="v16-head-meta">
-        <span class="v16-status-pill"><i class="live-dot"></i>${t('点击任意标的进入交易详情', 'Click any row to open trading desk')}</span>
-        <span class="v16-sim-pill">${t('模拟交易 · USD', 'SIMULATION · USD')}</span>
-      </div>
-    </div>
+    ${renderMarketCategoryTabs(st)}
 
-    <section class="v16-kpi-strip" aria-label="Market Summary">
+    <section class="v16-kpi-strip is-5" aria-label="Market Summary">
       <div class="v16-kpi">
-        <div class="v16-kpi-top"><span>${t('已披露现金流池', 'VERIFIED POOLS')}</span><em>01</em></div>
+        <div class="v16-kpi-top"><span>${t('核验现金流池', 'VERIFIED POOLS')}</span><em>01</em></div>
         <b class="num">${allRows.length}</b>
-        <small>${t('P = qᵗ 自动定价 · 20% 首损缓冲', 'P = q^t pricing · 20% first-loss')}</small>
+        <small>${t('P = qᵗ 自动定价 · 20% 首损缓冲', 'P = q^t · 20% first-loss')}</small>
       </div>
       <div class="v16-kpi">
-        <div class="v16-kpi-top"><span>${t('核验月收总额 (MRR)', 'AGGREGATE MONTHLY REV')}</span><em>02</em></div>
+        <div class="v16-kpi-top"><span>${t('核验月收总额 (MRR)', 'AGGREGATE MRR')}</span><em>02</em></div>
         <b class="num">${fmtCompact(totalMrr)}</b>
         <small>${t(`中位数 ${amt(medianMrr)}`, `Median ${amt(medianMrr)}`)}</small>
       </div>
       <div class="v16-kpi">
-        <div class="v16-kpi-top"><span>${t('平均到期净收益', 'AVG NET RETURN')}</span><em>03</em></div>
-        <b class="num">+${pct(avgReturn, 1)}</b>
-        <small>${t('按每 $1,000 面值折价测算', 'Per $1,000 face value')}</small>
+        <div class="v16-kpi-top"><span>${t('总流动性池深度', 'TOTAL POOL DEPTH')}</span><em>03</em></div>
+        <b class="num">${fmtCompact(totalDepth)}</b>
+        <small>${t('支持 Order Book + AMM 双轨撮合', 'Order Book + AMM liquidity')}</small>
       </div>
       <div class="v16-kpi">
-        <div class="v16-kpi-top"><span>${t('24H 模拟成交额', '24H SIM VOLUME')}</span><em>04</em></div>
+        <div class="v16-kpi-top"><span>${t('平均净收益 / APY', 'AVG NET / APY')}</span><em>04</em></div>
+        <b class="num">+${pct(avgReturn, 1)}</b>
+        <small>${t(`等效年化约 ${pct(avgApy, 1)} APY`, `Implied ${pct(avgApy, 1)} APY`)}</small>
+      </div>
+      <div class="v16-kpi">
+        <div class="v16-kpi-top"><span>${t('24H 成交 / 在线 AGENT', '24H VOL / AGENTS')}</span><em>05</em></div>
         <b class="num">${fmtCompact(totalVol24h)}</b>
-        <small>${t('随时 Buy 认购 · 随时 Sell 退出', 'Instant Buy & Sell liquidity')}</small>
+        <small>${t(`${totalAgents} 个 Agent 实时做市 · 94.2% AI 成交`, `${totalAgents} Agents active · 94.2% AI`)}</small>
       </div>
     </section>
 
@@ -881,10 +1137,11 @@ function renderCashflowLeaderboardPage(st) {
             <div class="v16-spark-cell">${renderSparklineSvg(r.spark)}</div>
             <div class="v16-num-cell">
               <b class="num">${amt(r.value)}</b>
-              <small>${t('月收入', 'MRR')}</small>
+              <small class="${r.momPct >= 0 ? 'dir-buy' : 'dir-sell'}">${r.momPct >= 0 ? '▲ +' : '▼ '}${r.momPct}% MoM</small>
             </div>
             <div class="v16-num-cell">
-              <span class="num">${r.term} mo</span>
+              <b class="num">${r.term} mo</b>
+              <small>${fmtCompact(r.poolDepthUsd)} ${t('深度', 'Depth')}</small>
             </div>
             <div class="v16-num-cell">
               <b class="num">${money(r.buyPer1000)}</b>
@@ -896,7 +1153,11 @@ function renderCashflowLeaderboardPage(st) {
             </div>
             <div class="v16-num-cell">
               <b class="num dir-buy">+${r.netReturnPct}%</b>
-              <small>${t('到期净赚', 'Net')}</small>
+              <small class="num">${r.apyPct}% APY</small>
+            </div>
+            <div class="v16-num-cell">
+              <b class="num">${fmtCompact(r.vol24h)}</b>
+              <small>${r.activeAgents} Agents</small>
             </div>
             <div class="v16-act-cell">
               <span class="row-cta"><span class="label">${t('交易', 'Trade')}</span> →</span>
@@ -975,6 +1236,8 @@ function renderComputeLeaderboardPage(st) {
   const totalEquip = allRows.reduce((s, r) => s + r.equipmentValueUsd, 0);
   const totalInsured = allRows.reduce((s, r) => s + (r.insurance?.propertyLimitUsd || 0), 0);
   const totalKw = allRows.reduce((s, r) => s + (r.powerKw || 0), 0);
+  const totalGpus = allRows.reduce((s, r) => s + (r.gpuCount || 0), 0);
+  const avgCollateralRatio = totalFacility > 0 ? Math.round((totalEquip / totalFacility) * 100) : 150;
 
   const qText = st.query.trim().toLowerCase();
   const filtered = allRows
@@ -996,35 +1259,31 @@ function renderComputeLeaderboardPage(st) {
 
   return `
     ${renderHomeTwinCommandBar(st)}
-    <div class="v16-page-head">
-      <div>
-        <div class="v16-eyebrow">LOKA &nbsp;/&nbsp; DATA CENTER &amp; GPU COMPUTE DEBT</div>
-        <h1>${t('数据中心 / 算力借贷排行榜', 'Data Center / GPU Compute Debt')}</h1>
-      </div>
-      <div class="v16-head-meta">
-        <span class="v16-status-pill"><i class="live-dot"></i>${t('硬件抵押 · 利润分成 / 36期租赁 · 第一顺位保险', 'GPU collateral · Profit-share / 36m Lease · Insured Lien')}</span>
-        <span class="v16-sim-pill">${t('模拟交易 · USD', 'SIMULATION · USD')}</span>
-      </div>
-    </div>
+    ${renderMarketCategoryTabs(st)}
 
-    <section class="v16-kpi-strip" aria-label="Compute Debt Summary">
+    <section class="v16-kpi-strip is-5" aria-label="Compute Debt Summary">
       <div class="v16-kpi">
         <div class="v16-kpi-top"><span>${t('总融资规模', 'TOTAL FACILITIES')}</span><em>01</em></div>
         <b class="num">${fmtCompact(totalFacility)}</b>
-        <small>${t(`${allRows.length} 个算力债权池（含 Phala 实盘结构）`, `${allRows.length} compute facilities`)}</small>
+        <small>${t(`${allRows.length} 个算力债池（含 Phala 实盘结构）`, `${allRows.length} GPU facilities`)}</small>
       </div>
       <div class="v16-kpi">
-        <div class="v16-kpi-top"><span>${t('抵押硬件总值', 'COLLATERAL HARDWARE')}</span><em>02</em></div>
+        <div class="v16-kpi-top"><span>${t('抵押硬件总值 / 抵押率', 'COLLATERAL / LTV')}</span><em>02</em></div>
         <b class="num">${fmtCompact(totalEquip)}</b>
-        <small>${t('B300 / Vera Rubin NVL72 / H200 / B200', 'B300 / Rubin NVL72 / H200 / B200')}</small>
+        <small>${t(`加权硬件抵押率 ${avgCollateralRatio}%`, `Weighted coverage ${avgCollateralRatio}%`)}</small>
       </div>
       <div class="v16-kpi">
-        <div class="v16-kpi-top"><span>${t('财产险总保额', 'INSURED COVERAGE')}</span><em>03</em></div>
+        <div class="v16-kpi-top"><span>${t('纳管 NVIDIA GPU', 'MANAGED GPUS')}</span><em>03</em></div>
+        <b class="num">${totalGpus} ${t('卡', 'GPUs')}</b>
+        <small>B300 · Vera Rubin NVL72 · B200 · H200</small>
+      </div>
+      <div class="v16-kpi">
+        <div class="v16-kpi-top"><span>${t('财产险总保额', 'INSURED COVERAGE')}</span><em>04</em></div>
         <b class="num">${fmtCompact(totalInsured)}</b>
-        <small>${t('Loss Payee 第一顺位赔款受偿人', 'First-loss payee endorsement')}</small>
+        <small>${t('Loss Payee 第一顺位赔款受偿人', 'First-loss payee lien')}</small>
       </div>
       <div class="v16-kpi">
-        <div class="v16-kpi-top"><span>${t('机房托管总电力', 'COLOCATION POWER')}</span><em>04</em></div>
+        <div class="v16-kpi-top"><span>${t('机房托管总电力', 'COLOCATION POWER')}</span><em>05</em></div>
         <b class="num">${(totalKw / 1000).toFixed(2)} MW</b>
         <small>${t('Hillsboro 504 kW 等 Tier-III/IV 园区', 'Tier-III/IV dual-feed campuses')}</small>
       </div>
@@ -1080,7 +1339,7 @@ function renderComputeLeaderboardPage(st) {
             </div>
             <div class="v16-num-cell">
               <b class="num">${fmtCompact(r.facilityUsd)}</b>
-              <small>${t(`硬件 ${fmtCompact(r.equipmentValueUsd)}`, `Equip ${fmtCompact(r.equipmentValueUsd)}`)}</small>
+              <small>${t(`抵押率 ${r.collateralRatioPct}% · ${fmtCompact(r.equipmentValueUsd)}`, `${r.collateralRatioPct}% LTV · ${fmtCompact(r.equipmentValueUsd)}`)}</small>
             </div>
             <div class="v16-num-cell">
               <b class="num dir-buy">${pct(r.aprLow, 1)}–${pct(r.aprHigh, 1)}</b>
@@ -1092,7 +1351,7 @@ function renderComputeLeaderboardPage(st) {
             </div>
             <div class="v16-shield-cell">
               <span class="v16-micro-tag">Loss Payee ${fmtCompact(r.insurance.propertyLimitUsd)}</span>
-              <span class="v16-micro-tag">${r.powerKw} kW</span>
+              <span class="v16-micro-tag">${r.gpuCount} GPU · ${r.powerKw} kW · ${r.activeAgents} Agents</span>
             </div>
             <div class="v16-act-cell">
               <span class="row-cta"><span class="label">${t('交易', 'Trade')}</span> →</span>
@@ -1278,6 +1537,20 @@ function renderCashflowDetailLeft(st, asset) {
           <div class="kv"><span>${t('数据披露口径', 'Disclosure Basis')}</span><strong>${esc(asset.basis || 'Stripe / Bank Verified')} (${esc(asset.date || '—')})</strong></div>
         </div>
       </div>`;
+  } else if (st.cashTab === 'fundamentals') {
+    const hashHex = Array.from(asset.id).reduce((h, c) => (h * 33 + c.charCodeAt(0)) >>> 0, 5381).toString(16).padStart(8, '0');
+    canvasHtml = `
+      <div class="v16-receipts-box">
+        <div class="v16-eyebrow" style="margin-bottom:10px;">VERIFIED FUNDAMENTALS &amp; LEDGER AUDIT</div>
+        <div class="v16-kv-grid" style="margin-top:0;border-top:0;">
+          <div class="kv"><span>${t('核验月收 (MRR)', 'Verified Monthly Rev')}</span><strong class="num">${amt(asset.mrr)} (${asset.momPct >= 0 ? '+' : ''}${asset.momPct}% MoM)</strong></div>
+          <div class="kv"><span>${t('流动性池总深度 (U)', 'Pool Liquidity Depth')}</span><strong class="num">${fmtCompact(pr.U)}</strong></div>
+          <div class="kv"><span>${t('24H 模拟成交额 / 在线 Agent', '24H Volume / Active Agents')}</span><strong class="num">${fmtCompact(asset.vol24h)} · ${asset.activeAgents || 18} Agents</strong></div>
+          <div class="kv"><span>${t('退款率 / 算力 COGS 估算', 'Refund Rate / Compute COGS')}</span><strong class="num">1.4% · 18.5%</strong></div>
+          <div class="kv"><span>${t('首损缓冲与停盘红线', 'First-Loss & Halt Line')}</span><strong class="num">20.0% First-Loss · -40% AI Halt</strong></div>
+          <div class="kv"><span>${t('账本核验来源与快照哈希', 'Audit Source & Snapshot Hash')}</span><strong class="num">${esc(asset.basis || 'Verified')} · sha256:${hashHex}…</strong></div>
+        </div>
+      </div>`;
   } else {
     canvasHtml = renderPricingCurveSvg(asset, st.stressRatio, isZh);
   }
@@ -1300,17 +1573,20 @@ function renderCashflowDetailLeft(st, asset) {
         </span>
       </div>
 
-      <section class="v16-facts-bar">
+      <section class="v16-facts-bar is-6">
         <div><small>${t('月收入指标', 'MONTHLY REV')}</small><b class="num">${amt(asset.mrr)}</b></div>
-        <div><small>${t('回款周期 t', 'PAYBACK TERM')}</small><b class="num">${pr.t} mo</b></div>
+        <div><small>${t('回款周期 t', 'PAYBACK')}</small><b class="num">${pr.t} mo</b></div>
         <div><small>BUY / $1K</small><b class="num">${money(pr.buyPer1000)}</b></div>
-        <div><small>${t('到期净收益', 'NET RETURN')}</small><b class="num dir-buy">+${netReturnPct}%</b></div>
+        <div><small>SELL / $1K</small><b class="num">${money(pr.sellPer1000)}</b></div>
+        <div><small>${t('到期净收益', 'NET / APY')}</small><b class="num dir-buy">+${netReturnPct}%</b></div>
+        <div><small>${t('池深度 / AGENT', 'DEPTH')}</small><b class="num">${fmtCompact(pr.U)}</b></div>
       </section>
 
       <div class="v16-subtabs" role="tablist">
         <button type="button" data-a="cash-tab" data-v="curve" class="${st.cashTab === 'curve' ? 'active' : ''}">${t('定价曲线 (P = qᵗ)', 'Pricing Curve (P = q^t)')}</button>
         <button type="button" data-a="cash-tab" data-v="stress" class="${st.cashTab === 'stress' ? 'active' : ''}">${t('20% 首损压力测试', '20% First-Loss Stress')}</button>
         <button type="button" data-a="cash-tab" data-v="receipts" class="${st.cashTab === 'receipts' ? 'active' : ''}">${t('累计回款模拟', 'Projected Receipts')}</button>
+        <button type="button" data-a="cash-tab" data-v="fundamentals" class="${st.cashTab === 'fundamentals' ? 'active' : ''}">${t('基本面与账本核验', 'Fundamentals & Audit')}</button>
       </div>
 
       ${canvasHtml}
@@ -1958,7 +2234,7 @@ export function renderV16App(st) {
   } else if (st.selectedId) {
     const resolved = resolveActiveAsset(st);
     if (resolved) {
-      mainHtml = `<div class="v16-detail-split">${st.tab === 'gpu' ? renderComputeDetailLeft(st, resolved) : renderCashflowDetailLeft(st, resolved)}${renderTwinExecutionDock(st, resolved)}</div>`;
+      mainHtml = `<div class="v19-detail-3col">${st.tab === 'gpu' ? renderComputeDetailLeft(st, resolved) : renderCashflowDetailLeft(st, resolved)}${renderOrderBookColumn(st, resolved)}${renderTwinExecutionDock(st, resolved)}</div>`;
     } else {
       mainHtml = st.tab === 'gpu' ? renderComputeLeaderboardPage(st) : renderCashflowLeaderboardPage(st);
     }
@@ -2447,6 +2723,26 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       }
       if (a === 'cash-tab') {
         state.cashTab = v || 'curve';
+        draw();
+        return;
+      }
+      if (a === 'ob-tab') {
+        state.obTab = v === 'trades' ? 'trades' : 'book';
+        draw();
+        return;
+      }
+      if (a === 'ob-pick') {
+        const pickedPx = Number(v);
+        const pickedSide = btn.dataset.side === 'sell' ? 'sell' : 'buy';
+        state.side = pickedSide;
+        if (state.tab === 'cash' && pickedSide === 'buy' && Number.isFinite(pickedPx)) {
+          state.orderType = 'limit';
+          state.limitBuyPer1000 = clamp(pickedPx, 500, 995);
+          state.limitDraft = String(state.limitBuyPer1000);
+        }
+        state.review = false;
+        state.notice = state.lang === 'zh' ? `已从盘口带入 ${pickedSide === 'buy' ? 'Buy' : 'Sell'} 报价 $${pickedPx}` : `Filled ${pickedSide} price $${pickedPx} from Order Book`;
+        state.noticeTone = 'info';
         draw();
         return;
       }
