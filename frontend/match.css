@@ -3007,8 +3007,8 @@ html, body { margin: 0; padding: 0; height: 100%; background: var(--bg-canvas); 
 .lk15-tk-target { display: flex; align-items: center; gap: 7px; font-size: 13.5px; }
 .lk15-bs-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .lk15-bs-btn { height: 34px; border-radius: 7px; border: 1px solid var(--bw-line); background: var(--bw-bg); color: var(--bw-ink-2); font-size: 13px; font-weight: 700; cursor: pointer; }
-.lk15-bs-btn.is-buy { background: var(--bw-buy); border-color: var(--bw-buy); color: #FFFFFF; }
-.lk15-bs-btn.is-sell { background: var(--bw-sell); border-color: var(--bw-sell); color: #FFFFFF; }
+.lk15-bs-btn.is-buy { background: var(--bw-buy); border-color: var(--bw-buy); color: #FFFFFF !important; }
+.lk15-bs-btn.is-sell { background: var(--bw-sell); border-color: var(--bw-sell); color: #FFFFFF !important; }
 .lk15-sub-btn { height: 28px; border-radius: 6px; border: 1px solid var(--bw-line); background: var(--bw-bg); color: var(--bw-ink-2); font-size: 11.5px; font-weight: 600; cursor: pointer; }
 .lk15-sub-btn.is-active { background: var(--bw-solid-bg); border-color: var(--bw-solid-bg); color: var(--bw-solid-fg); }
 
