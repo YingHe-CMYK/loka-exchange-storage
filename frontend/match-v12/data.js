@@ -1071,11 +1071,21 @@ export function diagnosePortfolioStress(state, projects = []) {
  * 6. Lossless localStorage State Migration (v11 -> v12)
  */
 export function createCleanSandboxPrefs(base = {}) {
+  const m = base.mandate && typeof base.mandate === 'object' ? base.mandate : {};
   return {
     schemaVersion: SCHEMA_VERSION,
     theme: base.theme === 'light' ? 'light' : 'dark',
     lang: base.lang === 'en' ? 'en' : 'zh',
     market: ['amm', 'preipo', 'vault', 'mcp'].includes(base.market) ? base.market : 'amm',
+    agentMode: base.agentMode === 'autopilot' ? 'autopilot' : 'copilot',
+    mandate: {
+      maxPerTradeUsd: Number.isFinite(Number(m.maxPerTradeUsd)) ? clamp(Number(m.maxPerTradeUsd), 1000, 50000) : 10000,
+      minDiscountOrAprPct: Number.isFinite(Number(m.minDiscountOrAprPct)) ? clamp(Number(m.minDiscountOrAprPct), 5, 35) : 15,
+      minPreipoBaseUsd: 500000,
+      zkpRequired: m.zkpRequired !== false,
+      autoPauseDrop40: m.autoPauseDrop40 !== false,
+      maxAutoSessionTrades: 3,
+    },
     wallet: {
       aiusdBalance: 50000,
       initialCapitalUsd: 50000,

@@ -8,7 +8,9 @@ const ROOT = resolve(HERE, '..');
 const parts = [
   'web/match-v12/data.js',
   'web/match-v12/copilot.js',
+  'web/match-v12/swarm.js',
   'web/match-v12/charts.js',
+  'web/match-v12/arena.js',
   'web/match-v12/modals.js',
   'web/match-v12/main.js',
 ];
@@ -35,8 +37,8 @@ function stripLocalImports(src) {
 }
 
 const banner =
-  '// Loka V12 — World-Class A2A Privacy Exchange Terminal\n' +
-  '// Bundled cleanly from match-v12/{data,copilot,charts,modals,main}.js\n\n';
+  '// Loka V13 — AI-Native Agent-to-Agent (A2A) Privacy Exchange\n' +
+  '// Bundled cleanly from match-v12/{data,copilot,swarm,charts,arena,modals,main}.js\n\n';
 
 const bundled =
   banner +

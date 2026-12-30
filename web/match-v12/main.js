@@ -53,6 +53,17 @@ import {
   nowTimeStr,
 } from './copilot.js';
 import { WALKTHROUGH_ACTS, renderModalHost, renderWalkthroughBar } from './modals.js';
+import {
+  DEFAULT_MANDATE,
+  MIN_PREIPO_BASE_USD,
+  SWARM_PRESETS,
+  buildSwarmPlan,
+  computeAgentMatchScore,
+  createMcpTraceEntry,
+  findAutoPilotOpportunity,
+  validateMandateGuardrails,
+} from './swarm.js';
+import { renderA2AArena, renderMcpTelemetryRail, renderOmnibar } from './arena.js';
 
 function loadInitialPersisted() {
   try {
@@ -79,6 +90,24 @@ const state = {
   theme: initPrefs.theme,
   lang: initPrefs.lang,
   market: initPrefs.market,
+  stageView: 'arena', // 'arena' (AI-Native default first screen) | 'evidence' (V12 quant charts)
+  agentMode: initPrefs.agentMode || 'copilot', // 'copilot' | 'autopilot'
+  mandate: { ...DEFAULT_MANDATE, ...(initPrefs.mandate || {}) },
+  mandateEditKey: null,
+  activeSwarm: null,
+  swarmDrawerOpen: false,
+  omnibarInput: '',
+  arenaRoundIdx: 0,
+  arenaFilterAgent: null,
+  arenaOnlyZkp: false,
+  arenaExpandedRound: null,
+  wlAgentFilter: 'all', // 'all' | 'Quote' | 'Arb' | 'Paused'
+  preipoBaseOverrides: {},
+  mcpCallTrace: [],
+  mcpRailOpen: false,
+  mcpRailSelectedId: null,
+  mcpRailTab: 'trace',
+  autoPilotFilledCount: 0,
   side: 'buy',
   orderMode: 'market', // 'market' | 'twin_limit'
   ammChartView: 'curve', // 'curve' | 'waterfall'
@@ -172,6 +201,8 @@ let imeComposing = false;
 let chRafId = 0;
 let chPendingPos = null;
 let otcShockTimers = [];
+let arenaAutoTimer = null;
+let autoPilotTimer = null;
 
 function savePersisted() {
   if (state.readonlyFuture) return;
@@ -182,6 +213,8 @@ function savePersisted() {
     theme: state.theme,
     lang: state.lang,
     market: state.market,
+    agentMode: state.agentMode,
+    mandate: state.mandate,
     wallet: state.wallet,
     positions: state.positions,
     openOrders: [...activeOrders, ...closedOrders],
@@ -310,8 +343,8 @@ async function loadMarketData() {
       role: 'ai',
       ts: nowTimeStr(),
       text: isZh
-        ? '欢迎使用 Loka V12 A2A 隐私交易终端。支持 AMM 现金流池（市价 + 分身自动挂单 + 20% 首损瀑布）、Pre-IPO 实时盘口、双分身隐私谈判回放与 AIUSD-MCP 控制台。直接输入「诊断我的持仓抗压」或「Pingo 跌到 $880 自动买 $3,000」试试！'
-        : 'Welcome to Loka V12 A2A Privacy Terminal. Try asking “Diagnose my portfolio stress” or “Buy $3,000 Pingo if it drops below $880”.',
+        ? '欢迎使用 Loka V13 AI-Native A2A 隐私交易所！在顶部 Omnibar 直接下达意图（如「用 $10K 分散 Buy 年化 >18%」「SpaceX 盲谈 $25K 底池不满 $50万拒单」），观看 My-Twin 与对手方 Agent 实时盲谈并经由 AIUSD-MCP 原子结算。'
+        : 'Welcome to Loka V13 AI-Native A2A Privacy Exchange! Use the top Omnibar to dispatch multi-agent intents and watch My-Twin negotiate live over AIUSD-MCP.',
     });
   }
   patchAll();
@@ -367,14 +400,225 @@ async function loadMarketData() {
  * PARTITIONED SHELL & RENDERERS
  * ============================================================ */
 
+function emitMcpTrace(tool, agentRole, params, response, ok = true, assetName = '', latencyMs = 19) {
+  const entry = createMcpTraceEntry({ tool, agentRole, params, response, ok, latencyMs, assetName });
+  state.mcpCallTrace.unshift(entry);
+  if (state.mcpCallTrace.length > 30) state.mcpCallTrace.length = 30;
+  state.mcpRailSelectedId = entry.id;
+  patchMcpRail();
+  return entry;
+}
+
+function stopArenaAutoDemo() {
+  if (arenaAutoTimer) {
+    clearInterval(arenaAutoTimer);
+    arenaAutoTimer = null;
+  }
+}
+
+function startArenaAutoDemo(reset = false) {
+  stopArenaAutoDemo();
+  if (reset) state.arenaRoundIdx = 0;
+  arenaAutoTimer = setInterval(() => {
+    if (document.hidden || state.stageView !== 'arena') return;
+    if (state.arenaRoundIdx < 3) {
+      state.arenaRoundIdx += 1;
+      patchStage();
+    } else {
+      stopArenaAutoDemo();
+    }
+  }, 1350);
+}
+
+function stopAutoPilotLoop() {
+  if (autoPilotTimer) {
+    clearInterval(autoPilotTimer);
+    autoPilotTimer = null;
+  }
+}
+
+function triggerKillSwitch() {
+  const isZh = state.lang === 'zh';
+  stopAutoPilotLoop();
+  state.agentMode = 'copilot';
+  if (state.activeSwarm?.status === 'AUTOPILOT_ARMED') {
+    state.activeSwarm.status = 'COMPLETED';
+    state.activeSwarm.summaryZh = '■ 已触发急停 Kill-Switch：Auto-Pilot 已停止，所有资金保持安全。';
+    state.activeSwarm.summaryEn = '■ Kill-Switch triggered: Auto-Pilot stopped safely.';
+  }
+  savePersisted();
+  patchAll();
+  showToast(isZh ? '■ 急停 Kill-Switch 已生效：已切回 Copilot 审批模式' : '■ Kill-Switch active: returned to Copilot mode', 'warn');
+}
+
+function runAutoPilotStep() {
+  const isZh = state.lang === 'zh';
+  const maxTx = state.mandate.maxAutoSessionTrades || 3;
+  if (state.autoPilotFilledCount >= maxTx) {
+    stopAutoPilotLoop();
+    showToast(isZh ? `Auto-Pilot 已达单会话安全上限 (${maxTx} 笔)，自动停泊等待复核` : `Auto-Pilot hit session cap (${maxTx} fills).`, 'warn');
+    return false;
+  }
+  const opp = findAutoPilotOpportunity(state);
+  if (!opp) {
+    showToast(isZh ? '暂无同时满足护栏门槛的标的，继续扫描中…' : 'No matching opportunity within guardrails.', 'warn');
+    return false;
+  }
+  let res = { ok: false };
+  if (opp.market === 'amm') {
+    const co = state.projects.find((p) => p.domain === opp.assetId);
+    if (co) {
+      state.market = 'amm';
+      state.selectedAmmDomain = co.domain;
+      res = executeAmmOrder(co, 'buy', opp.faceValue, 'MCP');
+    }
+  } else if (opp.market === 'preipo') {
+    const pool = PREIPO_POOLS.find((p) => p.id === opp.assetId);
+    if (pool) {
+      state.market = 'preipo';
+      state.selectedPreipoId = pool.id;
+      res = executePreipoOrder(pool, 'buy', opp.amountUsd, 'MCP');
+    }
+  }
+  if (res.ok) {
+    state.autoPilotFilledCount += 1;
+    state.arenaRoundIdx = 3;
+    patchAll();
+    showToast(isZh ? `⚡ Auto-Pilot 自动成交 Buy ${opp.assetName} (${state.autoPilotFilledCount}/${maxTx})` : `⚡ Auto-Pilot filled Buy ${opp.assetName}`);
+    return true;
+  }
+  return false;
+}
+
+function startAutoPilotLoop() {
+  stopAutoPilotLoop();
+  autoPilotTimer = setInterval(() => {
+    if (document.hidden || state.agentMode !== 'autopilot') return;
+    if (state.autoPilotFilledCount >= (state.mandate.maxAutoSessionTrades || 3)) {
+      stopAutoPilotLoop();
+      return;
+    }
+    runAutoPilotStep();
+  }, 5500);
+}
+
+function dispatchSwarmIntent(rawText) {
+  const isZh = state.lang === 'zh';
+  const q = String(rawText || '').trim();
+  if (!q) return;
+  state.omnibarInput = q;
+  const plan = buildSwarmPlan(q, state, helpers);
+  state.activeSwarm = plan;
+  state.swarmDrawerOpen = true;
+
+  // Switch cleanly to target market & asset
+  if (plan.targetMarket) state.market = plan.targetMarket;
+  if (plan.targetMarket === 'amm' && plan.targetAssetId) {
+    state.selectedAmmDomain = plan.targetAssetId;
+    syncCalcFromAmm();
+  } else if (plan.targetMarket === 'preipo' && plan.targetAssetId) {
+    state.selectedPreipoId = plan.targetAssetId;
+    state.selectedPreipoLimit = null;
+  } else if (plan.targetMarket === 'vault' && plan.targetAssetId) {
+    state.selectedVaultId = plan.targetAssetId;
+  }
+
+  emitMcpTrace(
+    'aiusd_quote',
+    'ORACLE',
+    { intent: plan.intentType, target_market: plan.targetMarket, asset_id: plan.targetAssetId },
+    { swarm_id: plan.swarmId, status: plan.status, steps: plan.planSteps.length, block_reason: plan.blockReason },
+    plan.status !== 'BLOCKED_GUARD',
+    plan.targetAssetId || '',
+    22
+  );
+
+  if (plan.intentType === 'STRESS_HEDGE') {
+    state.stressRatio = 0.5;
+    state.stageView = 'evidence';
+    state.ammChartView = 'waterfall';
+    patchAll();
+    showToast(isZh ? '已切换至 -50% 营收冲击与 20% 首损瀑布证据图' : 'Simulated -50% shock & 20% waterfall');
+    return;
+  }
+
+  if (plan.intentType === 'AUTOPILOT_DISCOUNT_SCAN') {
+    state.agentMode = 'autopilot';
+    state.stageView = 'arena';
+    state.arenaRoundIdx = 3;
+    savePersisted();
+    patchAll();
+    startAutoPilotLoop();
+    showToast(isZh ? '⚡ Auto-Pilot 自动驾驶已启动（可随时点急停 Kill-Switch）' : '⚡ Auto-Pilot armed!');
+    return;
+  }
+
+  state.stageView = 'arena';
+  state.arenaRoundIdx = 3;
+  patchAll();
+  if (plan.status === 'BLOCKED_GUARD') {
+    showToast(isZh ? `⛔ Risk Sentinel 已拦截：${plan.blockMessageZh || plan.summaryZh}` : `⛔ Guard Blocked: ${plan.blockMessageEn || plan.summaryEn}`, 'warn');
+  } else if (state.agentMode === 'autopilot' && plan.planSteps.length > 0) {
+    approveActiveSwarm();
+  }
+}
+
+function approveActiveSwarm() {
+  const isZh = state.lang === 'zh';
+  const plan = state.activeSwarm;
+  if (!plan || plan.status !== 'AWAITING_APPROVAL' || !plan.planSteps.length) return;
+  let filled = 0;
+
+  for (const step of plan.planSteps) {
+    if (step.market === 'amm') {
+      const co = state.projects.find((p) => p.domain === step.assetId);
+      if (co) {
+        const res = executeAmmOrder(co, 'buy', step.faceValue || step.amountUsd, 'MCP');
+        if (res.ok) {
+          step.status = 'DONE';
+          filled += 1;
+          if (step.stopLossTriggerSellPer1000) {
+            createTwinLimitOrder(co, 'sell', step.faceValue || step.amountUsd, step.stopLossTriggerSellPer1000);
+          }
+        }
+      }
+    } else if (step.market === 'preipo') {
+      const pool = PREIPO_POOLS.find((p) => p.id === step.assetId);
+      if (pool) {
+        const res = executePreipoOrder(pool, 'buy', step.amountUsd, 'MCP');
+        if (res.ok) {
+          step.status = 'DONE';
+          filled += 1;
+        }
+      }
+    } else if (step.market === 'vault') {
+      const v = AGENT_VAULTS.find((x) => x.id === step.assetId);
+      if (v && executeVaultJoin(v, step.amountUsd)) {
+        step.status = 'DONE';
+        filled += 1;
+      }
+    }
+  }
+
+  if (filled > 0) {
+    plan.status = 'COMPLETED';
+    plan.agents.forEach((a) => { if (a.role === 'SETTLER') { a.status = 'DONE'; a.summary = isZh ? `已完成 ${filled} 笔 AIUSD-MCP 原子结算 (Gas $0.00)` : `Executed ${filled} AIUSD-MCP fills ($0 Gas)`; } });
+    plan.summaryZh = `✓ Swarm ${plan.swarmId} 已自动执行 ${filled} 笔 Buy 并同步挂接风控守卫，已写入持仓与 MCP 报文轨。`;
+    plan.summaryEn = `✓ Swarm ${plan.swarmId} executed ${filled} Buy fills with active guards.`;
+    state.benchTab = 'portfolio';
+    state.portfolioSubTab = 'positions';
+    patchAll();
+    showToast(isZh ? `✦ Swarm 已通过 AIUSD-MCP 完成 ${filled} 笔成交！` : `✦ Swarm completed ${filled} fills via AIUSD-MCP!`);
+  }
+}
+
 function mountShell() {
   const root = document.getElementById('match-root');
   if (!root) return;
   root.innerHTML = `
     <div class="lk-shell">
       <header class="lk-topbar" id="lkTopbar"></header>
-      <div class="lk-value-bar" id="lkValueBar"></div>
-      <div class="lk-tape-bar" id="lkTapeBar"></div>
+      <section class="lk-omnibar-host" id="lkOmnibar" aria-label="AI-Native Intent Command Center"></section>
       <main class="lk-terminal" id="lkTerminal">
         <aside class="lk-col lk-wl-col" id="lkWatchlistCol">
           <div class="lk-wl-head">
@@ -400,6 +644,7 @@ function mountShell() {
 
         <aside class="lk-col lk-ticket-col" id="lkTicketCol"></aside>
       </main>
+      <footer class="lk-mcp-rail-host" id="lkMcpRail"></footer>
       <div class="lk-mobile-bar" id="lkMobileBar"></div>
     </div>
     <div id="lkWalkthroughHost"></div>
@@ -407,10 +652,32 @@ function mountShell() {
     <div class="lk-toast-host" id="lkToastHost"></div>`;
 }
 
+function patchOmnibar() {
+  const el = document.getElementById('lkOmnibar');
+  if (!el) return;
+  const activeId = document.activeElement?.id;
+  const selStart = activeId === 'lkOmnibarInput' ? document.activeElement.selectionStart : null;
+  el.innerHTML = renderOmnibar(state);
+  if (activeId === 'lkOmnibarInput') {
+    const inp = document.getElementById('lkOmnibarInput');
+    if (inp) {
+      inp.focus();
+      if (selStart !== null) inp.setSelectionRange(selStart, selStart);
+    }
+  }
+}
+
+function patchMcpRail() {
+  const el = document.getElementById('lkMcpRail');
+  if (!el) return;
+  el.innerHTML = renderMcpTelemetryRail(state);
+}
+
 function patchTopbar() {
   const el = document.getElementById('lkTopbar');
   if (!el) return;
   const isZh = state.lang === 'zh';
+  const isAuto = state.agentMode === 'autopilot';
   const tabs = [
     ['amm', isZh ? 'AMM 现金流' : 'AMM Pools'],
     ['preipo', isZh ? 'Pre-IPO 底池' : 'Pre-IPO'],
@@ -420,19 +687,23 @@ function patchTopbar() {
 
   el.innerHTML = `
     <div class="lk-top-left">
-      <button type="button" class="lk-icon-btn lk-wl-toggle" data-lk-mobile-wl="1">☰ ${isZh ? '标的' : 'Markets'}</button>
-      <a class="lk-brand" href="/" title="Loka Exchange Home">
+      <button type="button" class="lk-icon-btn lk-wl-toggle" data-lk-mobile-wl="1">☰ ${isZh ? '雷达' : 'Agents'}</button>
+      <a class="lk-brand" href="/" title="Loka AI-Native A2A Exchange">
         <span class="lk-brand-mark">L</span>
         <span>LOKA</span>
-        <span class="lk-brand-badge">A2A</span>
+        <span class="lk-brand-badge">A2A OS</span>
       </a>
       <nav class="lk-nav-tabs" aria-label="Markets">
         ${tabs.map(([id, label]) => `<button type="button" class="lk-nav-tab ${state.market === id ? 'is-active' : ''}" data-lk-market="${id}">${label}</button>`).join('')}
       </nav>
     </div>
     <div class="lk-top-right">
+      <button type="button" class="lk-twin-pill ${isAuto ? 'is-auto' : ''}" data-lk-toggle-mode="1" title="${isZh ? '点击切换 Copilot / Auto-Pilot 模式' : 'Toggle Copilot / Auto-Pilot'}">
+        <i class="lk-pulse-dot"></i>
+        <span>My-Twin #0x7e4a</span>
+        <span class="lk-tp-mode">${isAuto ? '⚡ AUTO' : 'COPILOT'}</span>
+      </button>
       <button type="button" class="lk-icon-btn is-pitch" data-lk-wt="start" title="${isZh ? '90 秒投资人四幕自动路演 (Shift+P)' : '90s Investor Walkthrough'}">▶ ${isZh ? '90s 路演' : '90s Pitch'}</button>
-      <span class="lk-zkp-pill"><i class="lk-pulse-dot"></i><span>${isZh ? 'ZKP 隐私在线' : 'ZKP Private'}</span></span>
       <button type="button" class="lk-wallet-pill num" data-lk-faucet="1" title="${isZh ? '点击免费领取 +$25,000 演示 AIUSD' : 'Click to mint +$25,000 demo AIUSD'}">
         <span>${fmtUsd(state.wallet.aiusdBalance)} AIUSD</span>
         <span class="lk-wallet-gas">· +${isZh ? '领币' : 'Mint'}</span>
@@ -443,51 +714,8 @@ function patchTopbar() {
     </div>`;
 }
 
-function patchValueBar() {
-  const el = document.getElementById('lkValueBar');
-  if (!el) return;
-  if (!state.showValueBar) {
-    el.style.display = 'none';
-    return;
-  }
-  el.style.display = 'flex';
-  const isZh = state.lang === 'zh';
-  el.innerHTML = `
-    <div class="lk-vb-text">
-      <span class="lk-tag is-a2a">A2A</span>
-      <span>${isZh ? '用 AIUSD 折价 <b>Buy</b> 真实营收现金流与 Pre-IPO · <b>Gas $0.00</b> · 随时可 <b>Sell</b> · 隐私分身自动撮合' : 'Trade verified cashflow & Pre-IPO pools in <b>AIUSD</b> · <b>$0 Gas</b> · Instant <b>Buy / Sell</b> · Blind A2A Matching'}</span>
-    </div>
-    <div class="lk-vb-acts">
-      <button type="button" class="lk-mini-chip is-active" data-lk-open-issuer="1">+ ${isZh ? '资产上柜测算' : 'List Asset'}</button>
-      <button type="button" class="lk-mini-chip" data-lk-node-apply="1">${isZh ? '日韩节点入驻' : 'Apply Node'}</button>
-      <button type="button" class="lk-tape-ctrl" data-lk-hide-vb="1" title="Dismiss">✕</button>
-    </div>`;
-}
-
-function patchTape(prependAnim = false) {
-  const el = document.getElementById('lkTapeBar');
-  if (!el) return;
-  const isZh = state.lang === 'zh';
-  el.innerHTML = `
-    <div class="lk-tape-head">
-      <i class="lk-pulse-dot"></i>
-      <span>LIVE A2A</span>
-      <span class="lk-tape-gas">${isZh ? `已省 Gas ${fmtUsd(state.wallet.gasRebateSavedUsd, 2)}` : `Gas Saved ${fmtUsd(state.wallet.gasRebateSavedUsd, 2)}`}</span>
-    </div>
-    <div class="lk-tape-stream">
-      ${state.tapeEvents
-        .slice(0, 10)
-        .map(
-          (ev, idx) => `
-          <button type="button" class="lk-tape-chip ${ev.isUser ? 'is-user' : ''} ${prependAnim && idx === 0 ? 'is-new' : ''}" data-lk-tape-jump="${esc(ev.market)}|${esc(ev.targetId)}">
-            <span class="lk-tape-badge">${esc(ev.channel)}</span>
-            <span>${esc(isZh ? ev.summaryZh : ev.summaryEn)}</span>
-          </button>`
-        )
-        .join('')}
-    </div>
-    <button type="button" class="lk-tape-ctrl" data-lk-tape-toggle="1">${state.tapePaused ? '▶ Resume' : '❚❚ Live'}</button>`;
-}
+function patchValueBar() { /* Replaced by Hero AI-Native Omnibar in V13 */ }
+function patchTape() { /* Unified into Bottom Micro MCP Telemetry Rail + Bench Tape in V13 */ }
 
 function patchWatchlistHeader() {
   const input = document.getElementById('lkSearchInput');
@@ -505,32 +733,38 @@ function patchWatchlistHeader() {
 
   if (sortsEl) {
     if (state.market === 'amm') {
-      const srcBadge = state.dataSource === 'LIVE_DISCOVERY' ? (isZh ? '● 实时核验' : '● Live API') : (isZh ? '演示基准池' : 'Demo Seed');
+      const filters = [
+        ['all', isZh ? '全部' : 'All'],
+        ['Quote', isZh ? '报价' : 'Quote'],
+        ['Arb', isZh ? '套利' : 'Arb'],
+        ['Paused', isZh ? '受护' : 'Halt'],
+      ];
       sortsEl.innerHTML = `
-        <span class="lk-wl-count num">${state.projects.length} ${isZh ? '池' : 'Pools'} · ${srcBadge}</span>
+        <div class="lk-sort-group">
+          ${filters.map(([k, lbl]) => `<button type="button" class="lk-sort-btn ${state.wlAgentFilter === k ? 'is-active' : ''}" data-lk-wlfilter="${k}">${lbl}</button>`).join('')}
+        </div>
         <div class="lk-sort-group">
           <button type="button" class="lk-sort-btn ${state.sortBy === 'rev' ? 'is-active' : ''}" data-lk-sort="rev">${isZh ? '营收' : 'Rev'}</button>
           <button type="button" class="lk-sort-btn ${state.sortBy === 'yield' ? 'is-active' : ''}" data-lk-sort="yield">${isZh ? '收益' : 'Yield'}</button>
-          <button type="button" class="lk-sort-btn ${state.sortBy === 'depth' ? 'is-active' : ''}" data-lk-sort="depth">${isZh ? '深度' : 'Depth'}</button>
         </div>`;
     } else if (state.market === 'preipo') {
-      sortsEl.innerHTML = `<span class="lk-wl-count">${isZh ? '4 支三层真底池 · 强制 ≥$500K' : '4 Pools · ≥$500K Base Gate'}</span>`;
+      sortsEl.innerHTML = `<span class="lk-wl-count">${isZh ? '● 4 票方 Agent 在线 · 底池 ≥$500K' : '● 4 Issuer Agents · ≥$500K'}</span>`;
     } else if (state.market === 'vault') {
-      sortsEl.innerHTML = `<span class="lk-wl-count">${isZh ? '3 支隐私拼单池 · TG & 链上' : '3 Blind Vaults'}</span>`;
+      sortsEl.innerHTML = `<span class="lk-wl-count">${isZh ? '● 3 机枪池 Agent 群 · TG & 链上' : '● 3 Blind Vault Swarms'}</span>`;
     } else {
-      sortsEl.innerHTML = `<span class="lk-wl-count">${getAllNodes().length} ${isZh ? '个区域节点 · 40%–50% 激励' : 'Nodes · 40%-50%'}</span>`;
+      sortsEl.innerHTML = `<span class="lk-wl-count">● ${getAllNodes().length} ${isZh ? '节点路由 · 40%–50% 激励' : 'Node Routers · 40%-50%'}</span>`;
     }
   }
 
   if (colHead) {
     if (state.market === 'amm') {
-      colHead.innerHTML = `<span>${isZh ? '标的 · 月收/周期' : 'Asset · MRR/Term'}</span><span>${isZh ? '趋势' : 'Trend'}</span><span>Buy/$1K</span>`;
+      colHead.innerHTML = `<span>${isZh ? '对手方 Agent · 状态' : 'Counterparty Agent'}</span><span>${isZh ? '匹配' : 'Match'}</span><span>Buy/$1K</span>`;
     } else if (state.market === 'preipo') {
-      colHead.innerHTML = `<span>${isZh ? 'Pre-IPO · 底池' : 'Asset · Base'}</span><span>${isZh ? '走势' : 'Trend'}</span><span>Buy / ${isZh ? '折价' : 'Disc'}</span>`;
+      colHead.innerHTML = `<span>${isZh ? '票方 Agent · 底池' : 'Issuer Agent'}</span><span>${isZh ? '匹配' : 'Match'}</span><span>Buy / ${isZh ? '折价' : 'Disc'}</span>`;
     } else if (state.market === 'vault') {
-      colHead.innerHTML = `<span>${isZh ? '机枪池 · 规模' : 'Vault · Size'}</span><span>${isZh ? '增速' : 'Fill'}</span><span>${isZh ? '进度/回报' : 'Fill/Est'}</span>`;
+      colHead.innerHTML = `<span>${isZh ? '机枪池 Agent 群' : 'Vault Swarm'}</span><span>${isZh ? '匹配' : 'Match'}</span><span>${isZh ? '进度/回报' : 'Fill/Est'}</span>`;
     } else {
-      colHead.innerHTML = `<span>${isZh ? '区域节点' : 'Local Node'}</span><span>${isZh ? '量能' : 'Vol'}</span><span>${isZh ? '档位/月量' : 'Tier/Vol'}</span>`;
+      colHead.innerHTML = `<span>${isZh ? '区域节点 Agent' : 'Node Agent'}</span><span>${isZh ? '匹配' : 'Match'}</span><span>${isZh ? '档位/月量' : 'Tier/Vol'}</span>`;
     }
   }
 }
@@ -553,32 +787,40 @@ function patchWatchlistList() {
 
   const isZh = state.lang === 'zh';
   const q = state.boardQuery.trim().toLowerCase();
+  const matchedSet = new Set(state.activeSwarm?.matchedIds || []);
 
   if (state.market === 'amm') {
     const items = state.projects
       .filter((p) => !q || `${p.name} ${p.domain} ${p.category}`.toLowerCase().includes(q))
-      .map((p) => ({ p, pr: computePoolPricing(p, state.stressRatio) }));
+      .map((p) => ({ p, pr: computePoolPricing(p, state.stressRatio), ag: computeAgentMatchScore(p, 'amm', state) }))
+      .filter(({ ag }) => state.wlAgentFilter === 'all' || ag.agentStatus === state.wlAgentFilter);
     if (state.sortBy === 'yield') items.sort((a, b) => b.pr.yieldPct - a.pr.yieldPct);
     else if (state.sortBy === 'depth') items.sort((a, b) => b.pr.poolDepthUsd - a.pr.poolDepthUsd);
     else items.sort((a, b) => b.pr.rev30d - a.pr.rev30d);
 
     listEl.innerHTML = items.length
       ? items
-          .map(({ p, pr }) => `
-            <div class="lk-wl-row ${p.domain === state.selectedAmmDomain ? 'is-selected' : ''}" data-lk-pick-amm="${esc(p.domain)}">
+          .map(({ p, pr, ag }) => {
+            const stCls = ag.agentStatus.toLowerCase();
+            return `
+            <div class="lk-wl-row ${p.domain === state.selectedAmmDomain ? 'is-selected' : ''} ${matchedSet.has(p.domain) ? 'is-swarm-hit' : ''}" data-lk-pick-amm="${esc(p.domain)}">
               <div class="lk-wl-co">
-                <span class="lk-ico-sm lk-tone-${esc(p.tone)}">${esc(p.code)}</span>
+                <span class="lk-ico-sm lk-tone-${esc(p.tone)} lk-agent-ico">
+                  ${esc(p.code)}
+                  <i class="lk-agent-dot is-${stCls}" title="${esc(ag.agentStatus)}"></i>
+                </span>
                 <div style="min-width:0;">
                   <div class="lk-wl-name">${esc(p.name)}</div>
-                  <div class="lk-wl-sub num">${fmtCompact(pr.rev30d)}/mo · ${pr.t}m</div>
+                  <div class="lk-wl-sub num"><span class="lk-ag-pill is-${stCls}">${esc(ag.agentStatus)}</span> ${ag.latencyMs}ms · ${fmtCompact(pr.rev30d)}</div>
                 </div>
               </div>
-              ${renderSparkline(p.spark, (p.growth ?? 1) >= 0)}
+              <div class="lk-wl-match num" title="${isZh ? 'AI 匹配度' : 'AI Match Score'}"><b>${ag.score}</b></div>
               <div class="lk-wl-right">
                 <div class="lk-wl-px num">${fmtUsd(pr.buyPer1000)}</div>
                 <div class="lk-wl-meta num">+${pr.yieldPct}%</div>
               </div>
-            </div>`)
+            </div>`;
+          })
           .join('')
       : renderEmptySearchHtml();
   } else if (state.market === 'preipo') {
@@ -587,16 +829,22 @@ function patchWatchlistList() {
       ? items
           .map((p) => {
             const s = computePreipoSnapshot(p, state.preipoOtcShockBps);
+            const ag = computeAgentMatchScore(p, 'preipo', state);
+            const stCls = ag.agentStatus.toLowerCase();
+            const effBase = state.preipoBaseOverrides?.[p.id] ?? s.sellerBaseUsd;
             return `
-              <div class="lk-wl-row ${p.id === state.selectedPreipoId ? 'is-selected' : ''}" data-lk-pick-preipo="${esc(p.id)}">
+              <div class="lk-wl-row ${p.id === state.selectedPreipoId ? 'is-selected' : ''} ${matchedSet.has(p.id) ? 'is-swarm-hit' : ''}" data-lk-pick-preipo="${esc(p.id)}">
                 <div class="lk-wl-co">
-                  <span class="lk-ico-sm lk-tone-${esc(p.tone)}">${esc(p.code)}</span>
+                  <span class="lk-ico-sm lk-tone-${esc(p.tone)} lk-agent-ico">
+                    ${esc(p.code)}
+                    <i class="lk-agent-dot is-${stCls}"></i>
+                  </span>
                   <div style="min-width:0;">
                     <div class="lk-wl-name">${esc(p.name)}</div>
-                    <div class="lk-wl-sub num">${isZh ? '底池' : 'Base'} ${fmtCompact(s.sellerBaseUsd)} · ${s.bidAskBps}bps</div>
+                    <div class="lk-wl-sub num"><span class="lk-ag-pill is-${stCls}">${esc(ag.agentStatus)}</span> ${fmtCompact(effBase)} · ${s.bidAskBps}bps</div>
                   </div>
                 </div>
-                ${renderSparkline(p.spark, true)}
+                <div class="lk-wl-match num"><b>${ag.score}</b></div>
                 <div class="lk-wl-right">
                   <div class="lk-wl-px num">$${s.buyPrice.toFixed(2)}</div>
                   <div class="lk-wl-meta num">${esc(s.discountPct)}</div>
@@ -611,16 +859,21 @@ function patchWatchlistList() {
       ? items
           .map((v) => {
             const s = computeVaultSnapshot(v, state.vaultContributions[v.id], state.vaultSimActivity[v.id]);
+            const ag = computeAgentMatchScore(v, 'vault', state);
+            const stCls = ag.agentStatus.toLowerCase();
             return `
-              <div class="lk-wl-row ${v.id === state.selectedVaultId ? 'is-selected' : ''}" data-lk-pick-vault="${esc(v.id)}">
+              <div class="lk-wl-row ${v.id === state.selectedVaultId ? 'is-selected' : ''} ${matchedSet.has(v.id) ? 'is-swarm-hit' : ''}" data-lk-pick-vault="${esc(v.id)}">
                 <div class="lk-wl-co">
-                  <span class="lk-ico-sm lk-tone-${esc(v.tone)}">${esc(v.code)}</span>
+                  <span class="lk-ico-sm lk-tone-${esc(v.tone)} lk-agent-ico">
+                    ${esc(v.code)}
+                    <i class="lk-agent-dot is-${stCls}"></i>
+                  </span>
                   <div style="min-width:0;">
                     <div class="lk-wl-name">${esc(isZh ? v.nameZh : v.nameEn)}</div>
-                    <div class="lk-wl-sub num">${fmtCompact(s.filledUsd)}/${fmtCompact(s.targetUsd)} · ${s.totalAgents}A</div>
+                    <div class="lk-wl-sub num"><span class="lk-ag-pill is-${stCls}">${s.totalAgents}A</span> ${fmtCompact(s.filledUsd)}/${fmtCompact(s.targetUsd)}</div>
                   </div>
                 </div>
-                ${renderSparkline(v.spark, true)}
+                <div class="lk-wl-match num"><b>${ag.score}</b></div>
                 <div class="lk-wl-right">
                   <div class="lk-wl-px num">${s.progressPct}%</div>
                   <div class="lk-wl-meta num">${esc(v.estReturnPct)}</div>
@@ -633,21 +886,27 @@ function patchWatchlistList() {
     const items = getAllNodes().filter((n) => !q || `${n.nameZh} ${n.nameEn} ${n.region}`.toLowerCase().includes(q));
     listEl.innerHTML = items.length
       ? items
-          .map((n) => `
+          .map((n) => {
+            const ag = computeAgentMatchScore(n, 'mcp', state);
+            return `
             <div class="lk-wl-row ${n.id === state.selectedNodeId ? 'is-selected' : ''}" data-lk-pick-node="${esc(n.id)}">
               <div class="lk-wl-co">
-                <span class="lk-ico-sm lk-tone-${esc(n.tone)}">${esc(n.code)}</span>
+                <span class="lk-ico-sm lk-tone-${esc(n.tone)} lk-agent-ico">
+                  ${esc(n.code)}
+                  <i class="lk-agent-dot is-quote"></i>
+                </span>
                 <div style="min-width:0;">
                   <div class="lk-wl-name">${esc(isZh ? n.nameZh : n.nameEn)}</div>
-                  <div class="lk-wl-sub">${esc(n.region)} · ${esc(isZh ? n.statusZh : n.statusEn)}</div>
+                  <div class="lk-wl-sub"><span class="lk-ag-pill is-quote">MCP</span> ${esc(n.region)}</div>
                 </div>
               </div>
-              ${renderSparkline(n.spark, true)}
+              <div class="lk-wl-match num"><b>${ag.score}</b></div>
               <div class="lk-wl-right">
                 <div class="lk-wl-px num">${n.tierPct}%</div>
                 <div class="lk-wl-meta num">${fmtCompact(n.volumeUsd)}</div>
               </div>
-            </div>`)
+            </div>`;
+          })
           .join('')
       : renderEmptySearchHtml();
   }
@@ -755,20 +1014,52 @@ function patchAssetHead() {
     </div>`;
 }
 
+function renderStageViewTabs() {
+  const isZh = state.lang === 'zh';
+  const isArena = state.stageView === 'arena';
+  const evLabel =
+    state.market === 'amm'
+      ? (isZh ? 'P = qᵗ 曲线' : 'P = q^t Curve')
+      : state.market === 'preipo'
+        ? (isZh ? '三层底池 & 4 档盘口' : '3-Layer Depth & Book')
+        : state.market === 'vault'
+          ? (isZh ? '机枪池聚合环' : 'Vault Topology')
+          : (isZh ? 'MCP 控制台 & 日韩节点' : 'MCP & Node Analytics');
+
+  return `
+    <div class="lk-stage-switcher">
+      <div class="lk-sw-group">
+        <button type="button" class="lk-sw-btn ${isArena ? 'is-active is-arena' : ''}" data-lk-stageview="arena">⚡ ${isZh ? 'Live A2A 博弈台' : 'Live A2A Arena'}</button>
+        <button type="button" class="lk-sw-btn ${!isArena && (state.market !== 'amm' || state.ammChartView === 'curve') ? 'is-active' : ''}" data-lk-stageview="evidence">${isZh ? `📊 数学证据：${evLabel}` : `📊 Evidence: ${evLabel}`}</button>
+        ${state.market === 'amm' ? `<button type="button" class="lk-sw-btn ${!isArena && state.ammChartView === 'waterfall' ? 'is-active' : ''}" data-lk-stageview="waterfall">🛡 ${isZh ? '20% 首损瀑布' : '20% Shield Waterfall'}</button>` : ''}
+      </div>
+      <span class="lk-sw-hint">${isArena ? (isZh ? '双分身实时盲谈 · 1 键切入底层数学证据' : 'Live Blind Twin Negotiation · 1-Click Proof') : (isZh ? '此视图正为当前 A2A 谈判提供实时数学证明' : 'Quantitative Proof for Active A2A Match')}</span>
+    </div>`;
+}
+
 function patchStage() {
   const el = document.getElementById('lkStage');
   if (!el) return;
+  const switcher = renderStageViewTabs();
+
+  if (state.stageView === 'arena') {
+    el.innerHTML = `${switcher}${renderA2AArena(state, helpers)}`;
+    return;
+  }
+
+  let evidenceHtml = '';
   if (state.market === 'amm') {
     const co = getSelectedAmm();
     if (!co) return;
-    el.innerHTML = renderAmmStage(co, state);
+    evidenceHtml = renderAmmStage(co, state);
   } else if (state.market === 'preipo') {
-    el.innerHTML = renderPreipoStage(getSelectedPreipo(), state);
+    evidenceHtml = renderPreipoStage(getSelectedPreipo(), state);
   } else if (state.market === 'vault') {
-    el.innerHTML = renderVaultStage(getSelectedVault(), state);
+    evidenceHtml = renderVaultStage(getSelectedVault(), state);
   } else {
-    el.innerHTML = renderMcpStage(getSelectedNode(), state, getAllNodes());
+    evidenceHtml = renderMcpStage(getSelectedNode(), state, getAllNodes());
   }
+  el.innerHTML = `${switcher}<div class="lk-evidence-body">${evidenceHtml}</div>`;
 }
 
 function patchAmmLiveDuringSliderDrag() {
@@ -1274,10 +1565,58 @@ function patchBenchBody() {
  * RIGHT EXECUTION TICKET (AMM Market/Twin Limit, Pre-IPO, Vault Strategy, Node Dual Mode)
  * ============================================================ */
 
+function renderTwinMandateCard() {
+  const isZh = state.lang === 'zh';
+  const m = state.mandate || DEFAULT_MANDATE;
+  const isAuto = state.agentMode === 'autopilot';
+  const activeGuards = state.openOrders.filter((o) => o.status === 'OPEN' || o.status === 'PAUSED_RISK');
+  const editKey = state.mandateEditKey;
+
+  let editorHtml = '';
+  if (editKey === 'cap') {
+    editorHtml = `
+      <div class="lk-mandate-editor">
+        <span>${isZh ? '单笔风控上限' : 'Max Cap / Tx'} <b class="num">${fmtUsd(m.maxPerTradeUsd)}</b></span>
+        <input type="range" min="1000" max="50000" step="1000" value="${m.maxPerTradeUsd}" data-lk-mandate-slider="maxPerTradeUsd" />
+      </div>`;
+  } else if (editKey === 'yield') {
+    editorHtml = `
+      <div class="lk-mandate-editor">
+        <span>${isZh ? '最低回报/折价门槛' : 'Min Return / Disc'} <b class="num">${m.minDiscountOrAprPct}%</b></span>
+        <input type="range" min="5" max="30" step="1" value="${m.minDiscountOrAprPct}" data-lk-mandate-slider="minDiscountOrAprPct" />
+      </div>`;
+  }
+
+  return `
+    <div class="lk-mandate-card ${isAuto ? 'is-auto' : ''}">
+      <div class="lk-mc-top">
+        <div class="lk-mc-id">
+          <span class="lk-mc-dot ${isAuto ? 'is-auto' : ''}"></span>
+          <b>My-Twin #0x7e4a</b>
+        </div>
+        <div class="lk-mc-mode">
+          <button type="button" class="lk-mc-mbtn ${!isAuto ? 'is-on' : ''}" data-lk-set-mode="copilot">${isZh ? 'Copilot' : 'Copilot'}</button>
+          <button type="button" class="lk-mc-mbtn ${isAuto ? 'is-on is-auto' : ''}" data-lk-set-mode="autopilot">⚡ Auto</button>
+          ${isAuto ? `<button type="button" class="lk-mc-kill" data-lk-killswitch="1" title="${isZh ? '紧急急停' : 'Kill-Switch'}">■ ${isZh ? '急停' : 'Stop'}</button>` : ''}
+        </div>
+      </div>
+      <div class="lk-mc-chips">
+        <button type="button" class="lk-mc-chip ${editKey === 'cap' ? 'is-open' : ''}" data-lk-mandate-edit="cap">${isZh ? '单笔' : 'Cap'} ≤${fmtCompact(m.maxPerTradeUsd)}</button>
+        <button type="button" class="lk-mc-chip ${editKey === 'yield' ? 'is-open' : ''}" data-lk-mandate-edit="yield">${isZh ? '回报' : 'Min'} ≥${m.minDiscountOrAprPct}%</button>
+        <button type="button" class="lk-mc-chip ${m.autoPauseDrop40 ? 'is-locked' : ''}" data-lk-mandate-toggle="autoPauseDrop40">${m.autoPauseDrop40 ? '🛡 -40% 停盘 ON' : '🛡 停盘 OFF'}</button>
+        <span class="lk-mc-chip is-iron" title="${isZh ? 'Pre-IPO 强制硬门槛，不可调低' : 'Immutable Pre-IPO Base Gate'}">🔒 底池≥$500K</span>
+      </div>
+      ${editorHtml}
+      ${isAuto ? `<div class="lk-mc-auto-note">⚡ ${isZh ? `Auto-Pilot 巡航中 (${state.autoPilotFilledCount}/${m.maxAutoSessionTrades} 笔) · 护栏内自动盲谈成交` : `Auto-Pilot armed (${state.autoPilotFilledCount}/${m.maxAutoSessionTrades})`}</div>` : ''}
+      ${activeGuards.length ? `<div class="lk-mc-guards"><span>● ${isZh ? `${activeGuards.length} 枚后台值守分身在线` : `${activeGuards.length} Active Watchdogs`}</span><button type="button" class="lk-faucet-btn" data-lk-goto-guards="1">${isZh ? '查看 →' : 'View →'}</button></div>` : ''}
+    </div>`;
+}
+
 function patchTicket() {
   const el = document.getElementById('lkTicketCol');
   if (!el) return;
   const isZh = state.lang === 'zh';
+  const mandateCardHtml = renderTwinMandateCard();
 
   // 1. LOCAL NODE DUAL-MODE YIELD SIMULATOR
   if (state.market === 'mcp') {
@@ -1285,7 +1624,7 @@ function patchTicket() {
     const calc = computeNodeYieldBreakdown(state.nodeVolUsd, state.nodeFeeRateModel, state.nodeAllocPct, node.businessMix);
     const fxVal = node.fxRate > 1 ? `≈ ${(calc.monthlyNodePayout * node.fxRate).toLocaleString('en-US', { maximumFractionDigits: 0 })} ${node.fxCode}` : '';
 
-    el.innerHTML = `
+    el.innerHTML = `${mandateCardHtml}
       <div class="lk-tk-head">
         <div class="lk-tk-asset">
           <span class="lk-ico-md lk-tone-${esc(node.tone)}">${esc(node.code)}</span>
@@ -1359,7 +1698,7 @@ function patchTicket() {
     const minThr = Number(state.vaultStratDraft.minThreshold) || v.defaultMinThreshold;
     const thrPass = v.estNumericPct >= minThr;
 
-    el.innerHTML = `
+    el.innerHTML = `${mandateCardHtml}
       <div class="lk-tk-head">
         <div class="lk-tk-asset">
           <span class="lk-ico-md lk-tone-${esc(v.tone)}">${esc(v.code)}</span>
@@ -1534,7 +1873,7 @@ function patchTicket() {
       ? `Buy = ${pr.buyRate.toFixed(3)}`
       : `Sell = ${pr.sellRate.toFixed(3)}`;
 
-  el.innerHTML = `
+  el.innerHTML = `${mandateCardHtml}
     <div class="lk-tk-head">
       <div class="lk-tk-asset">
         <span class="lk-ico-md lk-tone-${esc(asset.tone)}">${esc(asset.code)}</span>
@@ -1708,10 +2047,13 @@ function buildTicketCtaLabel() {
     return isZh ? `部署分身挂单 · ${state.side === 'buy' ? 'Buy ≤' : 'Sell'} $${px}` : `Place Twin Limit · $${px}`;
   }
   if (state.side === 'buy') {
-    return isZh ? `Buy ${co.name} · 付 ${fmtUsd(Math.round(face * pr.buyRate))}` : `Buy ${co.name} · Pay ${fmtUsd(Math.round(face * pr.buyRate))}`;
+    const pay = fmtUsd(Math.round(face * pr.buyRate));
+    return state.agentMode === 'autopilot'
+      ? (isZh ? `⚡ 授权分身 Buy ${co.name} · ${pay}` : `⚡ Auto-Buy ${co.name} · ${pay}`)
+      : (isZh ? `✦ 派分身谈判并 Buy ${co.name} · ${pay}` : `✦ Twin Negotiate & Buy ${co.name} · ${pay}`);
   }
   const now85 = Math.round(Math.round(face * pr.sellRate) * 0.85);
-  return isZh ? `Sell ${co.name} · 立得 ${fmtUsd(now85)}` : `Sell ${co.name} · Get ${fmtUsd(now85)}`;
+  return isZh ? `✦ 派分身 Sell ${co.name} · 立得 ${fmtUsd(now85)}` : `✦ Twin Sell ${co.name} · Get ${fmtUsd(now85)}`;
 }
 
 function patchTicketCalcOnly() {
@@ -1766,8 +2108,7 @@ function patchOverlays() {
 function patchAll() {
   applyTheme();
   patchTopbar();
-  patchValueBar();
-  patchTape(false);
+  patchOmnibar();
   patchWatchlistHeader();
   patchWatchlistList();
   patchAssetHead();
@@ -1775,6 +2116,7 @@ function patchAll() {
   patchBenchTabs();
   patchBenchBody();
   patchTicket();
+  patchMcpRail();
   patchMobileBar();
   patchOverlays();
 }
@@ -1866,6 +2208,7 @@ function executeAmmOrder(co, side, faceRaw, sourceChannel = 'YOU', gasNodeId = n
     });
 
     showToast(isZh ? `Buy 成功 · ${co.name} 面值 ${fmtUsd(face)}（实付 ${fmtUsd(payNow)} · 省 Gas $2.85）` : `Bought ${fmtUsd(face)} ${co.name} for ${fmtUsd(payNow)}`);
+    emitMcpTrace('aiusd_trade', sourceChannel === 'MCP' ? 'SETTLER' : 'MY_TWIN', { side: 'buy', market: 'amm', asset_id: co.domain, face_value: face }, { status: 'FILLED', paid_aiusd: payNow, gas_fee_aiusd: 0, tx_hash: txHash }, true, co.name, 16);
     savePersisted();
     flashBalance(false);
     return { ok: true, txHash, assetName: co.name, synced: true };
@@ -2135,6 +2478,12 @@ function executePreipoOrder(pool, side, amtRaw, sourceChannel = 'YOU', gasNodeId
   const ordId = `ORD-${Date.now().toString(36).slice(-5).toUpperCase()}`;
 
   if (side === 'buy') {
+    const effBase = state.preipoBaseOverrides?.[pool.id] ?? snap.sellerBaseUsd;
+    if (effBase < MIN_PREIPO_BASE_USD) {
+      emitMcpTrace('aiusd_trade', 'SENTINEL', { side: 'buy', market: 'preipo', asset_id: pool.id, amount_usd: amt }, { code: -32010, reason: 'BASE_POOL_FLOOR_VIOLATION' }, false, pool.name, 12);
+      showToast(isZh ? `⛔ 拒单拦截：${pool.name} 票方底池 ${fmtCompact(effBase)} 低于 $500K 硬门槛` : `⛔ Rejected: ${pool.name} seller base below $500K floor`, 'warn');
+      return { ok: false, code: -32010, reason: 'BASE_POOL_FLOOR_VIOLATION' };
+    }
     if (amt > state.wallet.aiusdBalance) {
       showToast(isZh ? 'AIUSD 余额不足，点右上角可免费领 +$25,000' : 'Insufficient AIUSD.', 'warn');
       return { ok: false, code: -32002, reason: 'INSUFFICIENT_AIUSD' };
@@ -2154,6 +2503,7 @@ function executePreipoOrder(pool, side, amtRaw, sourceChannel = 'YOU', gasNodeId
     state.orders.unshift({ id: ordId, ts: nowTimeStr(), timestampIso: new Date().toISOString(), market: 'preipo', assetId: pool.id, assetName: pool.name, side: 'buy', orderType: 'MARKET', channel: sourceChannel, aiusdDelta: -amt, gasSavedUsd: 3.10, zkpPrivate: state.zkpPrivate, txHash, mode: 'DEMO_SIMULATED', receiptIssued: false });
     pushTapeEvent({ id: `u-${Date.now()}`, ts: nowTimeStr(), channel: sourceChannel, side: 'buy', market: 'preipo', targetId: pool.id, assetName: pool.name, actorBlind: state.zkpPrivate ? 'Your ZKP Twin' : 'Public Wallet', txHash, amountUsd: amt, priceLabel: `$${execPx.toFixed(2)}`, summaryZh: `你的分身 · Buy ${pool.name} ${fmtUsd(amt)} (${shares.toFixed(1)} sh @ $${execPx.toFixed(2)})`, summaryEn: `Your Twin · Buy ${pool.name} ${fmtUsd(amt)} (${shares.toFixed(1)} sh)`, isUser: true });
     showToast(isZh ? `Pre-IPO Buy 成交 · 获得 ${shares.toFixed(2)} 份 ${pool.name}` : `Bought ${shares.toFixed(2)} sh ${pool.name}`);
+    emitMcpTrace('aiusd_trade', sourceChannel === 'MCP' ? 'SETTLER' : 'MY_TWIN', { side: 'buy', market: 'preipo', asset_id: pool.id, amount_usd: amt }, { status: 'FILLED', shares: Number(shares.toFixed(2)), exec_px: execPx, gas_fee_aiusd: 0, tx_hash: txHash }, true, pool.name, 17);
     savePersisted();
     flashBalance(false);
     return { ok: true, txHash, assetName: pool.name, synced: true };
@@ -2235,8 +2585,8 @@ function executeVaultJoin(vault, amtRaw) {
     return false;
   }
   const minThr = Number(state.vaultStratDraft.minThreshold) || 0;
-  if (v.estNumericPct < minThr) {
-    showToast(isZh ? `触发策略风控：当前回报 ${v.estNumericPct}% 低于你设定的最低门槛 ${minThr}%` : `Blocked: yield ${v.estNumericPct}% below min threshold ${minThr}%.`, 'warn');
+  if (vault.estNumericPct < minThr) {
+    showToast(isZh ? `触发策略风控：当前回报 ${vault.estNumericPct}% 低于你设定的最低门槛 ${minThr}%` : `Blocked: yield ${vault.estNumericPct}% below min threshold ${minThr}%.`, 'warn');
     return false;
   }
 
@@ -2269,6 +2619,7 @@ function executeVaultJoin(vault, amtRaw) {
   const after = computeVaultSnapshot(vault, state.vaultContributions[vault.id], state.vaultSimActivity[vault.id]);
   pushTapeEvent({ id: `u-${Date.now()}`, ts: nowTimeStr(), channel: state.vaultChannel === 'telegram' ? 'TG' : 'VAULT', side: 'join', market: 'vault', targetId: vault.id, assetName: vault.nameZh, actorBlind: state.vaultChannel === 'telegram' ? 'Your TG Agent' : 'Your On-Chain Agent', txHash, amountUsd: amt, priceLabel: `${after.progressPct}%`, summaryZh: `你的 Agent · 跟投 ${vault.code} +${fmtUsd(amt)} AIUSD (进度 ${after.progressPct}%)`, summaryEn: `Your Agent · Joined ${vault.code} +${fmtUsd(amt)} (${after.progressPct}%)`, isUser: true });
   showToast(isZh ? `已加入机枪池 ${vault.code} · ${fmtUsd(amt)} AIUSD (${after.progressPct}%)` : `Joined ${vault.code} · ${fmtUsd(amt)}`);
+  emitMcpTrace('aiusd_trade', 'VAULT_AGENT', { side: 'buy', market: 'vault', vault_id: vault.id, amount_usd: amt }, { status: 'JOINED', progress_pct: after.progressPct, gas_fee_aiusd: 0, tx_hash: txHash }, true, vault.code, 21);
   savePersisted();
   flashBalance(false);
   if (after.readyToSettle) openVaultSettlementModal(vault, 'AUTO_100PCT');
@@ -2431,8 +2782,18 @@ function startVaultReplayLoop() {
 
 function resetSandboxAll() {
   stopVaultReplayTimer();
+  stopAutoPilotLoop();
   clearOtcShockTimers();
   const clean = createCleanSandboxPrefs({ theme: state.theme, lang: state.lang, market: state.market });
+  state.agentMode = 'copilot';
+  state.mandate = { ...DEFAULT_MANDATE };
+  state.mandateEditKey = null;
+  state.activeSwarm = null;
+  state.swarmDrawerOpen = false;
+  state.preipoBaseOverrides = {};
+  state.autoPilotFilledCount = 0;
+  state.arenaFilterAgent = null;
+  state.arenaExpandedRound = null;
   state.wallet = { ...clean.wallet };
   state.positions = [];
   state.openOrders = [];
@@ -2582,10 +2943,22 @@ function bindEvents() {
 
   document.addEventListener('keydown', (e) => {
     const tag = document.activeElement?.tagName;
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      const omni = document.getElementById('lkOmnibarInput');
+      if (omni) {
+        omni.focus();
+        omni.select();
+      }
+      return;
+    }
     if (e.key === 'Escape') {
       if (state.activeModal) {
         state.activeModal = null;
         patchOverlays();
+      } else if (state.swarmDrawerOpen) {
+        state.swarmDrawerOpen = false;
+        patchOmnibar();
       } else if (state.mobileWlOpen) {
         state.mobileWlOpen = false;
         patchWatchlistList();
@@ -2624,9 +2997,180 @@ function bindEvents() {
       return;
     }
 
-    const t = e.target.closest('[data-lk-market],[data-lk-theme],[data-lk-lang],[data-lk-faucet],[data-lk-signin],[data-lk-mobile-wl],[data-lk-mobile-trade],[data-lk-hide-vb],[data-lk-clear-search],[data-lk-sort],[data-lk-pick-amm],[data-lk-pick-preipo],[data-lk-pick-vault],[data-lk-pick-node],[data-lk-ammview],[data-lk-stress],[data-lk-ordermode],[data-lk-limitmode],[data-lk-limit-preset],[data-lk-ob-pick],[data-lk-ob-clear],[data-lk-open-proof],[data-lk-open-issuer],[data-lk-issuer-tab],[data-lk-issuer-amt],[data-lk-issuer-tier],[data-lk-issuer-submit],[data-lk-otc-shock],[data-lk-vmode],[data-lk-replay-ctrl],[data-lk-replay-jump],[data-lk-replay-speed],[data-lk-replay-claim],[data-lk-vault-pulse],[data-lk-vault-drill],[data-lk-vault-receipt],[data-lk-vault-reset],[data-lk-copy-receipt],[data-lk-vstrat-toggle],[data-lk-mcp-tab],[data-lk-mcp-client],[data-lk-mcp-select],[data-lk-mcp-exec],[data-lk-mcp-logmode],[data-lk-mcp-copy-snippet],[data-lk-feemodel],[data-lk-ncmode],[data-lk-node-apply],[data-lk-nodeapp-mix],[data-lk-nodeapp-mount],[data-lk-nodeapp-reset],[data-lk-btab],[data-lk-tapemode],[data-lk-psub],[data-lk-export],[data-lk-reset-sandbox],[data-lk-seed-demo-pos],[data-lk-quick-sell],[data-lk-cancel-order],[data-lk-force-twin],[data-lk-unlock-hold],[data-lk-order-expand],[data-lk-side],[data-lk-vch],[data-lk-zkp],[data-lk-pct],[data-lk-amt],[data-lk-nodevol],[data-lk-nodetier],[data-lk-ask],[data-lk-aiact],[data-lk-load-buy],[data-lk-jump-preipo],[data-lk-jump-vault],[data-lk-tape-jump],[data-lk-tape-toggle],[data-lk-modal-close],[data-lk-modal-goto],[data-lk-wt]');
+    const t = e.target.closest('[data-lk-swarm-preset],[data-lk-approve-swarm],[data-lk-close-swarm],[data-lk-restore-preipo-base],[data-lk-autopilot-step],[data-lk-killswitch],[data-lk-toggle-mode],[data-lk-set-mode],[data-lk-mandate-edit],[data-lk-mandate-toggle],[data-lk-goto-guards],[data-lk-stageview],[data-lk-arena-step],[data-lk-arena-replay],[data-lk-arena-zkp],[data-lk-arena-filter],[data-lk-arena-rpc],[data-lk-jump-evidence],[data-lk-toggle-low-base],[data-lk-wlfilter],[data-lk-toggle-rail],[data-lk-open-trace],[data-lk-select-trace],[data-lk-rail-tab],[data-lk-copy-snippet],[data-lk-market],[data-lk-theme],[data-lk-lang],[data-lk-faucet],[data-lk-signin],[data-lk-mobile-wl],[data-lk-mobile-trade],[data-lk-hide-vb],[data-lk-clear-search],[data-lk-sort],[data-lk-pick-amm],[data-lk-pick-preipo],[data-lk-pick-vault],[data-lk-pick-node],[data-lk-ammview],[data-lk-stress],[data-lk-ordermode],[data-lk-limitmode],[data-lk-limit-preset],[data-lk-ob-pick],[data-lk-ob-clear],[data-lk-open-proof],[data-lk-open-issuer],[data-lk-issuer-tab],[data-lk-issuer-amt],[data-lk-issuer-tier],[data-lk-issuer-submit],[data-lk-otc-shock],[data-lk-vmode],[data-lk-replay-ctrl],[data-lk-replay-jump],[data-lk-replay-speed],[data-lk-replay-claim],[data-lk-vault-pulse],[data-lk-vault-drill],[data-lk-vault-receipt],[data-lk-vault-reset],[data-lk-copy-receipt],[data-lk-vstrat-toggle],[data-lk-mcp-tab],[data-lk-mcp-client],[data-lk-mcp-select],[data-lk-mcp-exec],[data-lk-mcp-logmode],[data-lk-mcp-copy-snippet],[data-lk-feemodel],[data-lk-ncmode],[data-lk-node-apply],[data-lk-nodeapp-mix],[data-lk-nodeapp-mount],[data-lk-nodeapp-reset],[data-lk-btab],[data-lk-tapemode],[data-lk-psub],[data-lk-export],[data-lk-reset-sandbox],[data-lk-seed-demo-pos],[data-lk-quick-sell],[data-lk-cancel-order],[data-lk-force-twin],[data-lk-unlock-hold],[data-lk-order-expand],[data-lk-side],[data-lk-vch],[data-lk-zkp],[data-lk-pct],[data-lk-amt],[data-lk-nodevol],[data-lk-nodetier],[data-lk-ask],[data-lk-aiact],[data-lk-load-buy],[data-lk-jump-preipo],[data-lk-jump-vault],[data-lk-tape-jump],[data-lk-tape-toggle],[data-lk-modal-close],[data-lk-modal-goto],[data-lk-wt]');
     if (!t) return;
     const isZh = state.lang === 'zh';
+
+    // === V13 AI-NATIVE OMNIBAR / SWARM / MANDATE / ARENA / MCP RAIL HANDLERS ===
+    if (t.dataset.lkSwarmPreset) {
+      const p = SWARM_PRESETS.find((x) => x.id === t.dataset.lkSwarmPreset);
+      if (p) dispatchSwarmIntent(isZh ? p.promptZh : p.promptEn);
+      return;
+    }
+    if (t.dataset.lkApproveSwarm) {
+      approveActiveSwarm();
+      return;
+    }
+    if (t.dataset.lkCloseSwarm) {
+      state.swarmDrawerOpen = false;
+      patchOmnibar();
+      return;
+    }
+    if (t.dataset.lkRestorePreipoBase) {
+      delete state.preipoBaseOverrides[t.dataset.lkRestorePreipoBase];
+      if (state.activeSwarm) {
+        dispatchSwarmIntent(state.activeSwarm.rawIntent.replace(/测试拒单|不足\s*50|低于\s*50|38\s*万|380k/gi, ''));
+      } else {
+        patchAll();
+      }
+      return;
+    }
+    if (t.dataset.lkAutopilotStep) {
+      runAutoPilotStep();
+      return;
+    }
+    if (t.dataset.lkKillswitch) {
+      triggerKillSwitch();
+      return;
+    }
+    if (t.dataset.lkToggleMode || t.dataset.lkSetMode) {
+      const next = t.dataset.lkSetMode || (state.agentMode === 'autopilot' ? 'copilot' : 'autopilot');
+      state.agentMode = next;
+      if (next === 'autopilot') {
+        startAutoPilotLoop();
+        showToast(isZh ? '⚡ 已切换至 Auto-Pilot 自动驾驶（护栏内自主盲谈执行）' : '⚡ Auto-Pilot armed within guardrails');
+      } else {
+        stopAutoPilotLoop();
+        showToast(isZh ? '已切回 Copilot 审批模式（每笔需人工 1 键确认）' : 'Switched to Copilot approval mode');
+      }
+      savePersisted();
+      patchAll();
+      return;
+    }
+    if (t.dataset.lkMandateEdit) {
+      state.mandateEditKey = state.mandateEditKey === t.dataset.lkMandateEdit ? null : t.dataset.lkMandateEdit;
+      patchTicket();
+      return;
+    }
+    if (t.dataset.lkMandateToggle) {
+      const k = t.dataset.lkMandateToggle;
+      state.mandate[k] = !state.mandate[k];
+      savePersisted();
+      patchTicket();
+      return;
+    }
+    if (t.dataset.lkGotoGuards) {
+      state.benchTab = 'portfolio';
+      state.portfolioSubTab = 'open_orders';
+      patchBenchTabs();
+      patchBenchBody();
+      return;
+    }
+    if (t.dataset.lkStageview) {
+      const sv = t.dataset.lkStageview;
+      if (sv === 'arena') {
+        state.stageView = 'arena';
+      } else if (sv === 'waterfall') {
+        state.stageView = 'evidence';
+        state.ammChartView = 'waterfall';
+      } else {
+        state.stageView = 'evidence';
+        if (state.market === 'amm') state.ammChartView = 'curve';
+      }
+      patchStage();
+      return;
+    }
+    if (t.dataset.lkArenaStep) {
+      stopArenaAutoDemo();
+      state.arenaRoundIdx = (state.arenaRoundIdx + 1) % 4;
+      patchStage();
+      return;
+    }
+    if (t.dataset.lkArenaReplay) {
+      state.arenaFilterAgent = null;
+      state.arenaExpandedRound = null;
+      state.arenaRoundIdx = 0;
+      patchStage();
+      startArenaAutoDemo(true);
+      return;
+    }
+    if (t.dataset.lkArenaZkp) {
+      state.arenaOnlyZkp = !state.arenaOnlyZkp;
+      patchStage();
+      return;
+    }
+    if (t.dataset.lkArenaFilter) {
+      const k = t.dataset.lkArenaFilter;
+      state.arenaFilterAgent = state.arenaFilterAgent === k ? null : k;
+      patchStage();
+      return;
+    }
+    if (t.dataset.lkArenaRpc) {
+      const r = Number(t.dataset.lkArenaRpc);
+      state.arenaExpandedRound = state.arenaExpandedRound === r ? null : r;
+      patchStage();
+      return;
+    }
+    if (t.dataset.lkJumpEvidence) {
+      const v = t.dataset.lkJumpEvidence;
+      state.stageView = 'evidence';
+      if (v === 'waterfall') state.ammChartView = 'waterfall';
+      else if (v === 'curve') state.ammChartView = 'curve';
+      patchStage();
+      return;
+    }
+    if (t.dataset.lkToggleLowBase) {
+      const pid = t.dataset.lkToggleLowBase;
+      const pool = PREIPO_POOLS.find((x) => x.id === pid) || getSelectedPreipo();
+      const cur = state.preipoBaseOverrides?.[pid] ?? pool.sellerBaseUsd;
+      if (cur < MIN_PREIPO_BASE_USD) {
+        delete state.preipoBaseOverrides[pid];
+        showToast(isZh ? `已恢复 ${pool.name} 真实底池 ${fmtCompact(pool.sellerBaseUsd)} ≥ $500K` : `Restored ${pool.name} base pool`);
+      } else {
+        state.preipoBaseOverrides[pid] = 380_000;
+        state.arenaRoundIdx = 3;
+        emitMcpTrace('aiusd_quote', 'SENTINEL', { market: 'preipo', pool_id: pid, seller_base_usd: 380000 }, { code: -32010, reason: 'BASE_POOL_FLOOR_VIOLATION' }, false, pool.name, 14);
+        showToast(isZh ? `⛔ 模拟底池降至 $380K < $500K：Risk Sentinel 已物理拒单！` : `⛔ Simulated $380K base < $500K: Risk Sentinel rejected!`, 'warn');
+      }
+      patchWatchlistList();
+      patchStage();
+      patchTicket();
+      return;
+    }
+    if (t.dataset.lkWlfilter) {
+      state.wlAgentFilter = t.dataset.lkWlfilter;
+      patchWatchlistHeader();
+      patchWatchlistList();
+      return;
+    }
+    if (t.dataset.lkToggleRail) {
+      state.mcpRailOpen = !state.mcpRailOpen;
+      patchMcpRail();
+      return;
+    }
+    if (t.dataset.lkOpenTrace) {
+      state.mcpRailOpen = true;
+      state.mcpRailTab = 'trace';
+      state.mcpRailSelectedId = t.dataset.lkOpenTrace;
+      patchMcpRail();
+      return;
+    }
+    if (t.dataset.lkSelectTrace) {
+      state.mcpRailSelectedId = t.dataset.lkSelectTrace;
+      patchMcpRail();
+      return;
+    }
+    if (t.dataset.lkRailTab) {
+      state.mcpRailTab = t.dataset.lkRailTab;
+      patchMcpRail();
+      return;
+    }
+    if (t.dataset.lkCopySnippet) {
+      const txt = getMcpClientSnippet(state.mcpSnippetClient || 'codex', state.selectedNodeId || 'jp-tokyo', state.selectedAmmDomain || 'pingo.ai');
+      navigator.clipboard?.writeText(txt).catch(() => {});
+      showToast(isZh ? `已复制 ${state.mcpSnippetClient} MCP 配置` : `Copied ${state.mcpSnippetClient} config`);
+      return;
+    }
 
     if (t.dataset.lkModalClose) {
       state.activeModal = null;
@@ -2664,6 +3208,8 @@ function bindEvents() {
       stopVaultReplayTimer();
       state.hoverAmmT = null;
       state.selectedPreipoLimit = null;
+      state.arenaFilterAgent = null;
+      state.arenaExpandedRound = null;
       state.market = t.dataset.lkMarket;
       state.boardQuery = '';
       state.mobileWlOpen = false;
@@ -2671,6 +3217,7 @@ function bindEvents() {
       if (s) s.value = '';
       savePersisted();
       patchAll();
+      if (state.stageView === 'arena') startArenaAutoDemo(true);
       return;
     }
     if (t.dataset.lkTheme) {
@@ -2989,6 +3536,7 @@ function bindEvents() {
     if (t.dataset.lkMcpClient) {
       state.mcpSnippetClient = t.dataset.lkMcpClient;
       patchStage();
+      patchMcpRail();
       return;
     }
     if (t.dataset.lkMcpSelect) {
@@ -3498,6 +4046,18 @@ function bindEvents() {
       }
       return;
     }
+    if (el.id === 'lkOmnibarInput') {
+      state.omnibarInput = el.value;
+      return;
+    }
+    if (el.dataset.lkMandateSlider) {
+      const k = el.dataset.lkMandateSlider;
+      state.mandate[k] = Number(el.value);
+      savePersisted();
+      patchTicket();
+      if (state.stageView === 'arena') patchStage();
+      return;
+    }
     if (el.dataset.lkCalc) {
       const k = el.dataset.lkCalc;
       if (k === 'U') state.calcU = Math.max(1000, Number(el.value) || 1000);
@@ -3546,6 +4106,19 @@ function bindEvents() {
   });
 
   root.addEventListener('submit', (e) => {
+    if (e.target.id === 'lkOmnibarForm') {
+      e.preventDefault();
+      if (imeComposing) return;
+      const inp = document.getElementById('lkOmnibarInput');
+      const q = (inp?.value || state.omnibarInput || '').trim();
+      if (!q) {
+        dispatchSwarmIntent(state.lang === 'zh' ? SWARM_PRESETS[0].promptZh : SWARM_PRESETS[0].promptEn);
+        return;
+      }
+      dispatchSwarmIntent(q);
+      return;
+    }
+
     if (e.target.id === 'lkCopilotForm') {
       e.preventDefault();
       if (imeComposing) return;
@@ -3637,6 +4210,25 @@ async function boot() {
   mountShell();
   bindEvents();
   await loadMarketData();
+  emitMcpTrace(
+    'aiusd_balance',
+    'MY_TWIN',
+    { local_node_id: state.selectedNodeId, agent: 'My-Twin #0x7e4a' },
+    { available_aiusd: state.wallet.aiusdBalance, gas_rebate_tier: '100% Subsidized', agents_online: 4 },
+    true,
+    'AIUSD',
+    14
+  );
+  emitMcpTrace(
+    'aiusd_quote',
+    'ORACLE',
+    { market: 'amm', asset_id: state.selectedAmmDomain || 'pingo.ai', formula: 'P=q^t' },
+    { buy_per_1000: 851, zkp_verified: true, risk_gate: 'NORMAL' },
+    true,
+    'Pingo',
+    19
+  );
+  startArenaAutoDemo(false);
   startLiveTapeLoop();
 }
 

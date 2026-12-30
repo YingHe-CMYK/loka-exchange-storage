@@ -30,6 +30,16 @@ import {
   yieldPctToBuyPer1000,
 } from '../match-v12/data.js';
 import { buildMcpRpcPayload, getMcpClientSnippet, parseTwinLimitIntent } from '../match-v12/copilot.js';
+import {
+  DEFAULT_MANDATE,
+  MIN_PREIPO_BASE_USD,
+  buildSwarmPlan,
+  computeAgentMatchScore,
+  createMcpTraceEntry,
+  findAutoPilotOpportunity,
+  parseSwarmIntent,
+  validateMandateGuardrails,
+} from '../match-v12/swarm.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '../..');
@@ -201,7 +211,9 @@ test('8. Public-Terms, Honest Sandbox & Secret Hygiene Scan across ALL V12 Files
     'web/match.js',
     'web/match-v12/data.js',
     'web/match-v12/copilot.js',
+    'web/match-v12/swarm.js',
     'web/match-v12/charts.js',
+    'web/match-v12/arena.js',
     'web/match-v12/modals.js',
     'web/match-v12/main.js',
   ];
@@ -221,4 +233,70 @@ test('8. Public-Terms, Honest Sandbox & Secret Hygiene Scan across ALL V12 Files
       assert.equal(m, null, `Forbidden pattern in ${rel}: ${m?.[0]}`);
     }
   }
+});
+
+test('9. V13 AI-Native Omnibar Intent Parser, Multi-Agent Swarm Plan & Pre-IPO <$500K Hard Rejection', () => {
+  const projects = SEED_FALLBACK_ASSETS.map((x, i) => normalizeDiscoveryProject(x, i));
+  const mockState = {
+    lang: 'zh',
+    projects,
+    stressRatio: 1.0,
+    preipoOtcShockBps: 0,
+    preipoBaseOverrides: {},
+    wallet: { aiusdBalance: 50000 },
+    mandate: { ...DEFAULT_MANDATE },
+    selectedAmmDomain: projects[0].domain,
+  };
+
+  // AMM diversify intent splits into multi-agent steps with -30% guard
+  const ammIntent = parseSwarmIntent('用 $10,000 分散 Buy 年化 >18% 的现金流池，分身自动守卫 -30% 止损', projects);
+  assert.equal(ammIntent.intentType, 'AMM_DIVERSIFY_GUARD');
+  assert.equal(ammIntent.budgetUsd, 10000);
+  assert.equal(ammIntent.minAprPct, 18);
+  assert.equal(ammIntent.stopLossPct, -30);
+
+  const ammPlan = buildSwarmPlan(ammIntent.rawIntent, mockState, { getSelectedAmm: () => projects[0] });
+  assert.equal(ammPlan.status, 'AWAITING_APPROVAL');
+  assert.equal(ammPlan.agents.length, 4);
+  assert.ok(ammPlan.planSteps.length >= 2);
+  assert.ok(ammPlan.planSteps[0].stopLossTriggerSellPer1000 > 0);
+
+  // Pre-IPO blind negotiation passes >=$500K normally, and blocks with -32010 when <$500K
+  const prePass = buildSwarmPlan('派分身去和 SpaceX 票方 Agent 盲谈 $25,000 额度，底池不满 $50 万直接拒单', mockState);
+  assert.equal(prePass.status, 'AWAITING_APPROVAL');
+  assert.equal(prePass.targetAssetId, 'preipo-spacex');
+
+  const preBlock = buildSwarmPlan('派分身去和 SpaceX 盲谈 $25,000，测试拒单 底池38万', mockState);
+  assert.equal(preBlock.status, 'BLOCKED_GUARD');
+  assert.equal(preBlock.blockReason, 'BASE_POOL_FLOOR_VIOLATION');
+
+  // Auto-Pilot opportunity scanner finds high-yield normal pool within cap
+  const opp = findAutoPilotOpportunity(mockState);
+  assert.ok(opp);
+  assert.ok(opp.amountUsd <= DEFAULT_MANDATE.maxPerTradeUsd);
+});
+
+test('10. V13 Mandate Guardrails, Living Agent Match Score & Honest JSON-RPC 2.0 Trace', () => {
+  const projects = SEED_FALLBACK_ASSETS.map((x, i) => normalizeDiscoveryProject(x, i));
+  const vBase = validateMandateGuardrails(DEFAULT_MANDATE, { market: 'preipo', amountUsd: 5000, sellerBaseUsd: 380000, availableAiusd: 50000 });
+  assert.equal(vBase.ok, false);
+  assert.equal(vBase.primaryViolation.code, -32010);
+
+  const vCap = validateMandateGuardrails(DEFAULT_MANDATE, { market: 'amm', amountUsd: 25000, availableAiusd: 50000 });
+  assert.equal(vCap.ok, false);
+  assert.equal(vCap.primaryViolation.code, -32011);
+
+  const vHalt = validateMandateGuardrails(DEFAULT_MANDATE, { market: 'amm', amountUsd: 2000, riskState: 'AI_RISK_PAUSE', availableAiusd: 50000 });
+  assert.equal(vHalt.ok, false);
+  assert.equal(vHalt.primaryViolation.code, -32012);
+
+  const score = computeAgentMatchScore(projects[0], 'amm', { stressRatio: 1.0 });
+  assert.ok(score.score >= 28 && score.score <= 99);
+  assert.ok(['Quote', 'Arb', 'Paused'].includes(score.agentStatus));
+
+  const trace = createMcpTraceEntry({ tool: 'aiusd_trade', agentRole: 'MY_TWIN', params: { amount_usd: 1000 }, response: { status: 'FILLED' }, ok: true });
+  assert.equal(trace.request.jsonrpc, '2.0');
+  assert.equal(trace.response.result.leaked_fields, 0);
+  assert.equal(trace.response.result.receipt_issued, false);
+  assert.equal(MIN_PREIPO_BASE_USD, 500000);
 });
