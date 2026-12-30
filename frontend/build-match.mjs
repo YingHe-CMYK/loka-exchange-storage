@@ -9,9 +9,11 @@ const parts = [
   'web/match-v12/data.js',
   'web/match-v12/copilot.js',
   'web/match-v12/swarm.js',
+  'web/match-v12/compute.js',
   'web/match-v12/charts.js',
   'web/match-v12/arena.js',
   'web/match-v12/frontstage.js',
+  'web/match-v12/v15-ui.js',
   'web/match-v12/modals.js',
   'web/match-v12/main.js',
 ];
@@ -21,8 +23,12 @@ function stripLocalImports(src) {
   const out = [];
   let skippingImport = false;
   for (const line of lines) {
-    if (!skippingImport && /^\s*import\s+/.test(line)) {
+    if (!skippingImport && /^import\s+/.test(line)) {
       if (/from\s+['"]\.\/[^'"]+['"];\s*$/.test(line)) continue;
+      if (/from\s+['"][^.'"]/.test(line)) {
+        out.push(line);
+        continue;
+      }
       skippingImport = true;
       continue;
     }

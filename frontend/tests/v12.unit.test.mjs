@@ -41,6 +41,14 @@ import {
   validateMandateGuardrails,
 } from '../match-v12/swarm.js';
 import { renderFrontstage } from '../match-v12/frontstage.js';
+import {
+  ASSET_CLASSES,
+  COMPUTE_POOLS,
+  buildMcpPluginConfig,
+  computeGpuExitSettlement,
+  computeGpuLoanProjection,
+} from '../match-v12/compute.js';
+import { renderV15App } from '../match-v12/v15-ui.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '../..');
@@ -213,9 +221,11 @@ test('8. Public-Terms, Honest Sandbox & Secret Hygiene Scan across ALL V12 Files
     'web/match-v12/data.js',
     'web/match-v12/copilot.js',
     'web/match-v12/swarm.js',
+    'web/match-v12/compute.js',
     'web/match-v12/charts.js',
     'web/match-v12/arena.js',
     'web/match-v12/frontstage.js',
+    'web/match-v12/v15-ui.js',
     'web/match-v12/modals.js',
     'web/match-v12/main.js',
   ];
@@ -366,4 +376,82 @@ test('12. V14 Frontstage Zero-Jargon Gate (Clean Human Language, Zero Dev/Protoc
   }
   assert.ok(rendered.includes('Buy') && rendered.includes('Sell'), 'Frontstage must preserve Buy/Sell verbs');
   assert.ok(rendered.includes('专业后台'), 'Frontstage must provide quiet entry to Pro Backstage Studio');
+});
+
+test('13. V15 Phala GPU / Data Center Financing Math (30%/70% Residual Exit & 36-Mo Lease)', () => {
+  assert.ok(ASSET_CLASSES.some((c) => c.id === 'cashflow'));
+  assert.ok(ASSET_CLASSES.some((c) => c.id === 'compute'));
+  assert.ok(ASSET_CLASSES.some((c) => c.id === 'more'));
+
+  // Exact Phala Vera Rubin NVL72 DGX ($7.60M) Exit Settlement table verification (Page 14)
+  assert.equal(computeGpuExitSettlement(7_600_000, 25).totalExitM, 3.61);
+  assert.equal(computeGpuExitSettlement(7_600_000, 50).totalExitM, 4.94);
+  assert.equal(computeGpuExitSettlement(7_600_000, 75).totalExitM, 6.27);
+  assert.equal(computeGpuExitSettlement(7_600_000, 100).totalExitM, 7.60);
+
+  // Lease mode ($253,333 * 36 / $7.60M = 1.20x total return)
+  const rubin = COMPUTE_POOLS.find((p) => p.id === 'phala-rubin-nvl72');
+  const leaseProj = computeGpuLoanProjection(rubin, 10000, 'lease', 50);
+  assert.equal(leaseProj.totalCashbackUsd, 12000);
+  assert.equal(leaseProj.netProfitUsd, 2000);
+
+  // Profit-share mode (B300 active fleet 20.6% annualized + residual exit)
+  const b300 = COMPUTE_POOLS.find((p) => p.id === 'phala-b300-fleet');
+  const psProj = computeGpuLoanProjection(b300, 10000, 'profit_share', 50);
+  assert.equal(psProj.exitSettlementUsd, 6500);
+  assert.ok(psProj.totalDistributionsUsd > 6000);
+  assert.ok(psProj.totalCashbackUsd > 12500);
+});
+
+test('14. V15 AIUSD-MCP Standalone Plugin Config Builder (5 Hosts) & Monochrome Render Check', () => {
+  for (const host of ['lokachat', 'codex', 'claude', 'telegram', 'dev']) {
+    const cfg = buildMcpPluginConfig(host, 10000, true, true);
+    assert.ok(cfg.includes('10000'), `Config for ${host} must embed policy cap`);
+    assert.ok(cfg.toLowerCase().includes('loka'), `Config for ${host} must reference Loka MCP plugin`);
+  }
+
+  const projects = SEED_FALLBACK_ASSETS.map((x, i) => normalizeDiscoveryProject(x, i));
+  const mockState = {
+    theme: 'light',
+    lang: 'zh',
+    v15Page: 'markets',
+    assetClass: 'compute',
+    selectedComputeId: COMPUTE_POOLS[0].id,
+    computeMode: 'profit_share',
+    computeResidualPct: 50,
+    computeAmtUsd: 10000,
+    side: 'buy',
+    stressRatio: 1.0,
+    faceValue: 5000,
+    preipoQtyUsd: 5000,
+    preipoOtcShockBps: 0,
+    vaultAmtUsd: 10000,
+    vaultContributions: {},
+    vaultSimActivity: {},
+    agentMode: 'copilot',
+    mandate: { ...DEFAULT_MANDATE },
+    wallet: { aiusdBalance: 50000, gasRebateSavedUsd: 0 },
+    projects,
+    selectedAmmDomain: projects[0].domain,
+    selectedPreipoId: PREIPO_POOLS[0].id,
+    selectedVaultId: AGENT_VAULTS[0].id,
+    selectedNodeId: LOCAL_NODES[0].id,
+    nodeVolUsd: 3800000,
+    nodeFeeRateModel: 'blended',
+    nodeAllocPct: 45,
+    positions: [],
+    openOrders: [],
+    pendingHoldbacks: [],
+    orders: [],
+  };
+  const html = renderV15App(mockState, {
+    getSelectedAmm: () => projects[0],
+    getSelectedPreipo: () => PREIPO_POOLS[0],
+    getSelectedVault: () => AGENT_VAULTS[0],
+    getSelectedNode: () => LOCAL_NODES[0],
+  });
+  assert.ok(html.includes('数据中心 / 算力借贷'));
+  assert.ok(html.includes('AIUSD-MCP 插件'));
+  assert.ok(html.includes('白 · 切黑'));
+  assert.ok(html.includes('Phala'));
 });

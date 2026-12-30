@@ -65,6 +65,8 @@ import {
 } from './swarm.js';
 import { renderA2AArena, renderMcpTelemetryRail, renderOmnibar } from './arena.js';
 import { FRONT_QUICK_INTENTS, renderFrontstage } from './frontstage.js';
+import { ARENA_AGENTS, COMPUTE_POOLS, buildMcpPluginConfig, computeGpuLoanProjection } from './compute.js';
+import { renderV15App } from './v15-ui.js';
 
 function loadInitialPersisted() {
   try {
@@ -91,7 +93,20 @@ const state = {
   theme: initPrefs.theme,
   lang: initPrefs.lang,
   market: initPrefs.market,
-  uiSurface: initPrefs.uiSurface || 'frontstage', // 'frontstage' (calm AI-Native user UI) | 'backstage' (pro studio)
+  uiSurface: initPrefs.uiSurface || 'frontstage', // 'frontstage' (V15 monochrome exchange) | 'backstage'
+  v15Page: 'markets', // 'markets' | 'arena' | 'plugin' | 'ecosystem'
+  assetClass: 'cashflow', // 'cashflow' | 'compute' | 'more'
+  moreSubMarket: 'preipo', // 'preipo' | 'vault'
+  selectedComputeId: COMPUTE_POOLS[0].id,
+  computeMode: 'profit_share',
+  computeResidualPct: 50,
+  computeAmtUsd: 10000,
+  cashflowShowAll: false,
+  twinCollapsed: false,
+  pluginHost: 'lokachat',
+  pluginAllowCashflow: true,
+  pluginAllowCompute: true,
+  pluginLastTest: null,
   frontTab: 'trade', // 'trade' | 'assets'
   frontShowAllAmm: false,
   stageView: 'arena', // 'arena' | 'evidence' (used inside Backstage Studio)
@@ -672,15 +687,109 @@ function patchFrontstage() {
   backHost.style.display = 'none';
   frontHost.style.display = 'block';
   const activeId = document.activeElement?.id;
-  const selStart = activeId === 'lkOmnibarInput' || activeId === 'lkAmountInput' ? document.activeElement.selectionStart : null;
-  frontHost.innerHTML = renderFrontstage(state, helpers);
-  if (activeId === 'lkOmnibarInput' || activeId === 'lkAmountInput') {
+  const selStart = activeId === 'lk15TwinCmdIn' || activeId === 'lkAmountInput' || activeId === 'lk15ComputeInput' ? document.activeElement.selectionStart : null;
+  frontHost.innerHTML = renderV15App(state, helpers);
+  if (activeId === 'lk15TwinCmdIn' || activeId === 'lkAmountInput' || activeId === 'lk15ComputeInput') {
     const inp = document.getElementById(activeId);
     if (inp) {
       inp.focus();
       if (selStart !== null && inp.type === 'text') inp.setSelectionRange(selStart, selStart);
     }
   }
+}
+
+function executeComputeOrder(pool, side, amtRaw, mode = 'profit_share', residualPct = 50, sourceChannel = 'YOU') {
+  const isZh = state.lang === 'zh';
+  const amt = Math.max(1000, Math.round(Number(amtRaw) || 10000));
+  const proj = computeGpuLoanProjection(pool, amt, mode, residualPct);
+  const assetKey = `compute:${pool.id}`;
+  const txHash = shortHash(`gpu:${side}:${pool.id}:${amt}:${Date.now()}`);
+  const ordId = `ORD-${Date.now().toString(36).slice(-5).toUpperCase()}`;
+
+  if (side === 'buy') {
+    if (amt > state.wallet.aiusdBalance) {
+      showToast(isZh ? `AIUSD 余额不足（需 ${fmtUsd(amt)}），点击顶栏 +领币` : `Insufficient AIUSD (need ${fmtUsd(amt)}).`, 'warn');
+      return { ok: false, reason: 'INSUFFICIENT_AIUSD' };
+    }
+    state.wallet.aiusdBalance -= amt;
+    state.wallet.gasRebateSavedUsd += 3.50;
+    const ex = state.positions.find((p) => p.assetKey === assetKey);
+    if (ex) {
+      ex.faceValue += amt;
+      ex.costBasisUsd += amt;
+    } else {
+      state.positions.unshift({
+        assetKey,
+        market: 'compute',
+        assetId: pool.id,
+        assetName: isZh ? pool.nameZh : pool.nameEn,
+        faceValue: amt,
+        shares: 0,
+        costBasisUsd: amt,
+        computeMode: mode,
+        openedAt: Date.now(),
+      });
+    }
+    state.orders.unshift({
+      id: ordId,
+      ts: nowTimeStr(),
+      timestampIso: new Date().toISOString(),
+      market: 'compute',
+      assetId: pool.id,
+      assetName: pool.code,
+      side: 'buy',
+      orderType: mode === 'lease' ? 'GPU_LEASE' : 'GPU_PROFIT_SHARE',
+      channel: sourceChannel,
+      aiusdDelta: -amt,
+      gasSavedUsd: 3.50,
+      zkpPrivate: true,
+      txHash,
+      mode: 'DEMO_SIMULATED',
+      receiptIssued: false,
+    });
+    showToast(isZh ? `Buy ${pool.code} 算力债权成功 · ${fmtUsd(amt)} AIUSD（预计年化 ${proj.estAprPct}%）` : `Bought ${fmtUsd(amt)} ${pool.code} (${proj.estAprPct}% est. APR)`);
+    savePersisted();
+    flashBalance(false);
+    return { ok: true, txHash, estAprPct: proj.estAprPct };
+  }
+
+  // Secondary Sell exit for Compute Debt
+  const pos = state.positions.find((p) => p.assetKey === assetKey);
+  if (!pos || pos.costBasisUsd <= 0) {
+    showToast(isZh ? `暂未持有 ${pool.code} 算力债权` : `No ${pool.code} position held.`, 'warn');
+    return { ok: false, reason: 'INSUFFICIENT_POSITION' };
+  }
+  const sellPrincipal = Math.min(amt, pos.costBasisUsd);
+  const exitProceeds = Math.round(sellPrincipal * (1 - (pool.secondarySellHaircutPct || 3.5) / 100));
+  if (sellPrincipal >= pos.costBasisUsd) {
+    state.positions = state.positions.filter((p) => p.assetKey !== assetKey);
+  } else {
+    pos.costBasisUsd -= sellPrincipal;
+    pos.faceValue = pos.costBasisUsd;
+  }
+  state.wallet.aiusdBalance += exitProceeds;
+  state.wallet.gasRebateSavedUsd += 3.50;
+  state.orders.unshift({
+    id: ordId,
+    ts: nowTimeStr(),
+    timestampIso: new Date().toISOString(),
+    market: 'compute',
+    assetId: pool.id,
+    assetName: pool.code,
+    side: 'sell',
+    orderType: 'GPU_SECONDARY_SELL',
+    channel: sourceChannel,
+    aiusdDelta: exitProceeds,
+    gasSavedUsd: 3.50,
+    zkpPrivate: true,
+    txHash,
+    mode: 'DEMO_SIMULATED',
+    receiptIssued: false,
+  });
+  showToast(isZh ? `Sell ${pool.code} 算力债权成交 · +${fmtUsd(exitProceeds)} AIUSD 已入账` : `Sold ${pool.code} for +${fmtUsd(exitProceeds)} AIUSD`);
+  savePersisted();
+  flashBalance(true);
+  return { ok: true, txHash };
 }
 
 function patchOmnibar() {
@@ -1073,6 +1182,7 @@ function renderStageViewTabs() {
 }
 
 function patchStage() {
+  if (state.uiSurface === 'frontstage') { patchFrontstage(); return; }
   const el = document.getElementById('lkStage');
   if (!el) return;
   const switcher = renderStageViewTabs();
@@ -3051,9 +3161,135 @@ function bindEvents() {
       return;
     }
 
-    const t = e.target.closest('[data-lk-surface],[data-lk-ftab],[data-lk-front-preset],[data-lk-front-all],[data-lk-front-sell],[data-lk-swarm-preset],[data-lk-approve-swarm],[data-lk-close-swarm],[data-lk-restore-preipo-base],[data-lk-autopilot-step],[data-lk-killswitch],[data-lk-toggle-mode],[data-lk-set-mode],[data-lk-mandate-edit],[data-lk-mandate-toggle],[data-lk-goto-guards],[data-lk-stageview],[data-lk-arena-step],[data-lk-arena-replay],[data-lk-arena-zkp],[data-lk-arena-filter],[data-lk-arena-rpc],[data-lk-jump-evidence],[data-lk-toggle-low-base],[data-lk-wlfilter],[data-lk-toggle-rail],[data-lk-open-trace],[data-lk-select-trace],[data-lk-rail-tab],[data-lk-copy-snippet],[data-lk-market],[data-lk-theme],[data-lk-lang],[data-lk-faucet],[data-lk-signin],[data-lk-mobile-wl],[data-lk-mobile-trade],[data-lk-hide-vb],[data-lk-clear-search],[data-lk-sort],[data-lk-pick-amm],[data-lk-pick-preipo],[data-lk-pick-vault],[data-lk-pick-node],[data-lk-ammview],[data-lk-stress],[data-lk-ordermode],[data-lk-limitmode],[data-lk-limit-preset],[data-lk-ob-pick],[data-lk-ob-clear],[data-lk-open-proof],[data-lk-open-issuer],[data-lk-issuer-tab],[data-lk-issuer-amt],[data-lk-issuer-tier],[data-lk-issuer-submit],[data-lk-otc-shock],[data-lk-vmode],[data-lk-replay-ctrl],[data-lk-replay-jump],[data-lk-replay-speed],[data-lk-replay-claim],[data-lk-vault-pulse],[data-lk-vault-drill],[data-lk-vault-receipt],[data-lk-vault-reset],[data-lk-copy-receipt],[data-lk-vstrat-toggle],[data-lk-mcp-tab],[data-lk-mcp-client],[data-lk-mcp-select],[data-lk-mcp-exec],[data-lk-mcp-logmode],[data-lk-mcp-copy-snippet],[data-lk-feemodel],[data-lk-ncmode],[data-lk-node-apply],[data-lk-nodeapp-mix],[data-lk-nodeapp-mount],[data-lk-nodeapp-reset],[data-lk-btab],[data-lk-tapemode],[data-lk-psub],[data-lk-export],[data-lk-reset-sandbox],[data-lk-seed-demo-pos],[data-lk-quick-sell],[data-lk-cancel-order],[data-lk-force-twin],[data-lk-unlock-hold],[data-lk-order-expand],[data-lk-side],[data-lk-vch],[data-lk-zkp],[data-lk-pct],[data-lk-amt],[data-lk-nodevol],[data-lk-nodetier],[data-lk-ask],[data-lk-aiact],[data-lk-load-buy],[data-lk-jump-preipo],[data-lk-jump-vault],[data-lk-tape-jump],[data-lk-tape-toggle],[data-lk-modal-close],[data-lk-modal-goto],[data-lk-wt]');
+    const t = e.target.closest('[data-lk15-page],[data-lk15-class],[data-lk15-more],[data-lk15-compute],[data-lk15-cmode],[data-lk15-resbtn],[data-lk15-camt],[data-lk15-cfall],[data-lk15-copy-agent],[data-lk15-host],[data-lk15-copy-plugin],[data-lk15-test-plugin],[data-lk15-toggle-twin],[data-lk15-pos-sell],[data-lk-surface],[data-lk-ftab],[data-lk-front-preset],[data-lk-front-all],[data-lk-front-sell],[data-lk-swarm-preset],[data-lk-approve-swarm],[data-lk-close-swarm],[data-lk-restore-preipo-base],[data-lk-autopilot-step],[data-lk-killswitch],[data-lk-toggle-mode],[data-lk-set-mode],[data-lk-mandate-edit],[data-lk-mandate-toggle],[data-lk-goto-guards],[data-lk-stageview],[data-lk-arena-step],[data-lk-arena-replay],[data-lk-arena-zkp],[data-lk-arena-filter],[data-lk-arena-rpc],[data-lk-jump-evidence],[data-lk-toggle-low-base],[data-lk-wlfilter],[data-lk-toggle-rail],[data-lk-open-trace],[data-lk-select-trace],[data-lk-rail-tab],[data-lk-copy-snippet],[data-lk-market],[data-lk-theme],[data-lk-lang],[data-lk-faucet],[data-lk-signin],[data-lk-mobile-wl],[data-lk-mobile-trade],[data-lk-hide-vb],[data-lk-clear-search],[data-lk-sort],[data-lk-pick-amm],[data-lk-pick-preipo],[data-lk-pick-vault],[data-lk-pick-node],[data-lk-ammview],[data-lk-stress],[data-lk-ordermode],[data-lk-limitmode],[data-lk-limit-preset],[data-lk-ob-pick],[data-lk-ob-clear],[data-lk-open-proof],[data-lk-open-issuer],[data-lk-issuer-tab],[data-lk-issuer-amt],[data-lk-issuer-tier],[data-lk-issuer-submit],[data-lk-otc-shock],[data-lk-vmode],[data-lk-replay-ctrl],[data-lk-replay-jump],[data-lk-replay-speed],[data-lk-replay-claim],[data-lk-vault-pulse],[data-lk-vault-drill],[data-lk-vault-receipt],[data-lk-vault-reset],[data-lk-copy-receipt],[data-lk-vstrat-toggle],[data-lk-mcp-tab],[data-lk-mcp-client],[data-lk-mcp-select],[data-lk-mcp-exec],[data-lk-mcp-logmode],[data-lk-mcp-copy-snippet],[data-lk-feemodel],[data-lk-ncmode],[data-lk-node-apply],[data-lk-nodeapp-mix],[data-lk-nodeapp-mount],[data-lk-nodeapp-reset],[data-lk-btab],[data-lk-tapemode],[data-lk-psub],[data-lk-export],[data-lk-reset-sandbox],[data-lk-seed-demo-pos],[data-lk-quick-sell],[data-lk-cancel-order],[data-lk-force-twin],[data-lk-unlock-hold],[data-lk-order-expand],[data-lk-side],[data-lk-vch],[data-lk-zkp],[data-lk-pct],[data-lk-amt],[data-lk-nodevol],[data-lk-nodetier],[data-lk-ask],[data-lk-aiact],[data-lk-load-buy],[data-lk-jump-preipo],[data-lk-jump-vault],[data-lk-tape-jump],[data-lk-tape-toggle],[data-lk-modal-close],[data-lk-modal-goto],[data-lk-wt]');
     if (!t) return;
     const isZh = state.lang === 'zh';
+
+    // === V15 PURE MONOCHROME EXCHANGE & AIUSD-MCP PLUGIN HANDLERS ===
+    if (t.dataset.lk15Page) {
+      state.v15Page = t.dataset.lk15Page;
+      patchFrontstage();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    if (t.dataset.lk15Class) {
+      state.assetClass = t.dataset.lk15Class;
+      state.side = 'buy';
+      if (state.assetClass === 'cashflow') state.market = 'amm';
+      else if (state.assetClass === 'more') state.market = state.moreSubMarket;
+      patchFrontstage();
+      return;
+    }
+    if (t.dataset.lk15More) {
+      state.moreSubMarket = t.dataset.lk15More === 'vault' ? 'vault' : 'preipo';
+      state.market = state.moreSubMarket;
+      patchFrontstage();
+      return;
+    }
+    if (t.dataset.lk15Compute) {
+      state.selectedComputeId = t.dataset.lk15Compute;
+      const p = COMPUTE_POOLS.find((x) => x.id === state.selectedComputeId);
+      if (p) state.computeMode = p.defaultMode;
+      patchFrontstage();
+      return;
+    }
+    if (t.dataset.lk15Cmode) {
+      state.computeMode = t.dataset.lk15Cmode === 'lease' ? 'lease' : 'profit_share';
+      patchFrontstage();
+      return;
+    }
+    if (t.dataset.lk15Resbtn) {
+      state.computeResidualPct = Number(t.dataset.lk15Resbtn);
+      patchFrontstage();
+      return;
+    }
+    if (t.dataset.lk15Camt) {
+      state.computeAmtUsd = Number(t.dataset.lk15Camt);
+      patchFrontstage();
+      return;
+    }
+    if (t.dataset.lk15Cfall) {
+      state.cashflowShowAll = !state.cashflowShowAll;
+      patchFrontstage();
+      return;
+    }
+    if (t.dataset.lk15ToggleTwin) {
+      state.twinCollapsed = !state.twinCollapsed;
+      patchFrontstage();
+      return;
+    }
+    if (t.dataset.lk15CopyAgent) {
+      const ag = ARENA_AGENTS.find((a) => a.id === t.dataset.lk15CopyAgent);
+      if (!ag) return;
+      const ct = ag.copyTarget;
+      state.v15Page = 'markets';
+      state.assetClass = ct.assetClass;
+      state.side = 'buy';
+      if (ct.assetClass === 'compute') {
+        state.selectedComputeId = ct.assetId;
+        state.computeAmtUsd = ct.amountUsd;
+      } else if (ct.assetClass === 'cashflow') {
+        state.market = 'amm';
+        state.selectedAmmDomain = ct.assetId;
+        state.faceValue = ct.amountUsd;
+      } else {
+        state.moreSubMarket = 'preipo';
+        state.market = 'preipo';
+        state.selectedPreipoId = ct.assetId;
+        state.preipoQtyUsd = ct.amountUsd;
+      }
+      state.twinCollapsed = false;
+      patchFrontstage();
+      showToast(isZh ? `已载入 ${ag.name} 同款策略至右侧分身执行台，确认即可一键 Buy` : `Loaded ${ag.name} strategy into My Twin panel`);
+      return;
+    }
+    if (t.dataset.lk15Host) {
+      state.pluginHost = t.dataset.lk15Host;
+      patchFrontstage();
+      return;
+    }
+    if (t.dataset.lk15CopyPlugin) {
+      const txt = buildMcpPluginConfig(state.pluginHost, state.mandate?.maxPerTradeUsd || 10000, state.pluginAllowCompute, state.pluginAllowCashflow);
+      navigator.clipboard?.writeText(txt).catch(() => {});
+      showToast(isZh ? `已复制 ${state.pluginHost.toUpperCase()} AIUSD-MCP 插件配置` : `Copied ${state.pluginHost} AIUSD-MCP plugin setup`);
+      return;
+    }
+    if (t.dataset.lk15TestPlugin) {
+      const pool = COMPUTE_POOLS[0];
+      const res = executeComputeOrder(pool, 'buy', 5000, 'profit_share', 50, 'MCP');
+      if (res.ok) {
+        state.pluginLastTest = {
+          ts: nowTimeStr(),
+          summary: isZh ? `外部 Agent 成功调用 aiusd_trade Buy Phala B300 $5,000（已同步至持仓 · Gas $0.00）` : `External Agent filled Buy $5,000 Phala B300 via aiusd_trade`,
+        };
+        patchFrontstage();
+      }
+      return;
+    }
+    if (t.dataset.lk15PosSell) {
+      const pos = state.positions.find((p) => p.assetKey === t.dataset.lk15PosSell);
+      if (!pos) return;
+      state.v15Page = 'markets';
+      state.side = 'sell';
+      if (pos.market === 'compute') {
+        state.assetClass = 'compute';
+        state.selectedComputeId = pos.assetId;
+        state.computeAmtUsd = pos.costBasisUsd;
+      } else if (pos.market === 'amm') {
+        state.assetClass = 'cashflow';
+        state.market = 'amm';
+        state.selectedAmmDomain = pos.assetId;
+        state.faceValue = Math.round(pos.faceValue);
+      } else if (pos.market === 'preipo') {
+        state.assetClass = 'more';
+        state.moreSubMarket = 'preipo';
+        state.market = 'preipo';
+        state.selectedPreipoId = pos.assetId;
+        state.preipoQtyUsd = Math.round(pos.costBasisUsd);
+      }
+      patchFrontstage();
+      return;
+    }
 
     // === V14 FRONTSTAGE <-> BACKSTAGE SURFACE & CALM NAVIGATION ===
     if (t.dataset.lkSurface) {
@@ -4150,6 +4386,16 @@ function bindEvents() {
       }
       return;
     }
+    if (el.id === 'lk15ComputeInput') {
+      state.computeAmtUsd = Math.max(1000, Number(el.value) || 1000);
+      patchFrontstage();
+      return;
+    }
+    if (el.dataset.lk15Residual) {
+      state.computeResidualPct = Number(el.value);
+      patchFrontstage();
+      return;
+    }
     if (el.id === 'lkOmnibarInput') {
       state.omnibarInput = el.value;
       return;
@@ -4178,6 +4424,12 @@ function bindEvents() {
 
   root.addEventListener('change', (e) => {
     const el = e.target;
+    if (el.dataset.lk15Scope) {
+      if (el.dataset.lk15Scope === 'cashflow') state.pluginAllowCashflow = el.checked;
+      if (el.dataset.lk15Scope === 'compute') state.pluginAllowCompute = el.checked;
+      patchFrontstage();
+      return;
+    }
     if (el.dataset.lkFrontAuto) {
       state.agentMode = el.checked ? 'autopilot' : 'copilot';
       if (state.agentMode === 'autopilot') {
@@ -4223,6 +4475,52 @@ function bindEvents() {
   });
 
   root.addEventListener('submit', (e) => {
+    if (e.target.id === 'lk15ComputeForm') {
+      e.preventDefault();
+      const pool = COMPUTE_POOLS.find((p) => p.id === state.selectedComputeId) || COMPUTE_POOLS[0];
+      const res = executeComputeOrder(pool, state.side, state.computeAmtUsd, state.computeMode, state.computeResidualPct, 'YOU');
+      if (res.ok) patchFrontstage();
+      return;
+    }
+
+    if (e.target.id === 'lk15TwinCmdForm') {
+      e.preventDefault();
+      if (imeComposing) return;
+      const inp = document.getElementById('lk15TwinCmdIn');
+      const txt = (inp?.value || '').trim();
+      if (!txt) return;
+      inp.value = '';
+      if (/phala|b300|rubin|nvl72|算力|数据中心|gpu|租赁/i.test(txt)) {
+        state.v15Page = 'markets';
+        state.assetClass = 'compute';
+        state.selectedComputeId = /rubin|nvl72/i.test(txt) ? 'phala-rubin-nvl72' : 'phala-b300-fleet';
+        if (/租赁|lease/i.test(txt)) state.computeMode = 'lease';
+        const m = txt.match(/\$?\s*(\d+(?:\.\d+)?)\s*[kK]/);
+        if (m) state.computeAmtUsd = Math.max(1000, Math.round(Number(m[1]) * 1000));
+        state.side = /sell|卖|退/i.test(txt) ? 'sell' : 'buy';
+        patchFrontstage();
+        showToast(state.lang === 'zh' ? '分身已定位到算力借贷池并填好方案，确认即可执行' : 'Twin loaded Compute Debt proposal');
+        return;
+      }
+      if (/pre-?ipo|spacex|databricks|stripe/i.test(txt)) {
+        state.v15Page = 'markets';
+        state.assetClass = 'more';
+        state.moreSubMarket = 'preipo';
+        state.market = 'preipo';
+        patchFrontstage();
+        showToast(state.lang === 'zh' ? '分身已切至 Pre-IPO 三层底池' : 'Switched to Pre-IPO pool');
+        return;
+      }
+      state.v15Page = 'markets';
+      state.assetClass = 'cashflow';
+      state.market = 'amm';
+      const co = state.projects.find((p) => txt.toLowerCase().includes(p.name.toLowerCase()));
+      if (co) state.selectedAmmDomain = co.domain;
+      patchFrontstage();
+      showToast(state.lang === 'zh' ? `分身已为你打开 ${co ? co.name : '现金流池'} 实时报价` : 'Twin loaded cashflow quote');
+      return;
+    }
+
     if (e.target.id === 'lkOmnibarForm') {
       e.preventDefault();
       if (imeComposing) return;
