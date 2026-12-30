@@ -1,4 +1,7 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")"
-exec node build-valuation.mjs
+node build-valuation.mjs
+node check-geo.mjs
+node --test release-check.test.mjs
+node release-check.mjs preflight

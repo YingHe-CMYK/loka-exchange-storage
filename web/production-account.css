@@ -1,0 +1,75 @@
+#loka-account {
+  color-scheme: light;
+  --ink: #191c22;
+  --muted: #586476;
+  --line: #ced5de;
+  box-sizing: border-box;
+  width: min(416px, calc(100vw - 32px));
+  max-width: none;
+  max-height: calc(100dvh - 36px);
+  overflow-y: auto;
+  padding: 26px 30px 30px;
+  background: #fff;
+  color: var(--ink);
+  font: 400 15px/1.5 'Loka Plex', -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
+  text-align: left;
+  border: 1px solid #e5e9ed;
+  border-radius: 18px;
+  box-shadow: 0 16px 50px #151a2330;
+  margin: auto;
+}
+#loka-account::backdrop { background: #0d131e69; }
+#loka-account * { box-sizing: border-box; }
+#loka-account [hidden] { display: none !important; }
+#loka-account .la-head, #loka-account .la-tools { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+#loka-account .la-head img { display:block; width:84px; height:auto; }
+#loka-account button {
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  cursor:pointer;
+  background:none;
+  color:inherit;
+  font:inherit;
+  min-height:36px;
+  padding:0;
+  margin:0;
+  border:none;
+  border-radius:8px;
+}
+#loka-account button:disabled { cursor:default; opacity:.62; }
+#loka-account .la-close { width:36px; margin-right:-8px; color:var(--muted); }
+#loka-account .la-close:hover { background:#f4f6f8; color:var(--ink); }
+#loka-account :focus-visible { outline:2px solid #536780; outline-offset:3px; }
+#loka-account h2 { margin:23px 0 8px; font-family:inherit; font-size:25px; font-weight:600; line-height:1.2; letter-spacing:-.65px; color:var(--ink); }
+#loka-account .la-intro { color:var(--muted); font:inherit; font-size:15px; margin:0; overflow-wrap:anywhere; }
+#loka-account form { display:block; margin:22px 0 0; padding:0; }
+#loka-account label { display:block; margin:0; font:inherit; font-size:14px; font-weight:550; }
+#loka-account input {
+  display:block;
+  width:100%;
+  background:#fff;
+  color:var(--ink);
+  font:inherit;
+  font-weight:400;
+  font-size:16px;
+  height:48px;
+  border:1px solid var(--line);
+  padding:0 13px;
+  margin:7px 0 0;
+  border-radius:9px;
+}
+#loka-account input:focus { border-color:var(--ink); outline:none; box-shadow:0 0 0 2px #272e3e16; }
+#loka-account .la-code input { font-variant-numeric:tabular-nums; font-weight:550; letter-spacing:.55em; font-size:21px; }
+#loka-account .la-message:not(:empty) { margin-top:12px; font-size:14px; }
+#loka-account .is-error { color:#a13726; }
+#loka-account .la-primary { width:100%; margin-top:20px; height:46px; font-size:16px; font-weight:550; color:#fff; background:var(--ink); border-radius:9px; }
+#loka-account .la-primary:hover:not(:disabled) { background:#323843; }
+#loka-account .la-tools { margin:10px 0 -8px; color:var(--muted); font-size:14px; }
+#loka-account .la-tools button:hover:not(:disabled) { color:var(--ink); text-decoration:underline; text-underline-offset:3px; }
+@media (max-width:480px) {
+  #loka-account { padding:20px 22px 24px; }
+  #loka-account h2 { margin-top:18px; font-size:23px; }
+  #loka-account .la-tools { flex-wrap:wrap; }
+  #loka-account .la-tools button { min-height:42px; }
+}

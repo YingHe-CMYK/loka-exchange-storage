@@ -252,10 +252,7 @@ function floatingEntry(project) {
   bindEntry(launcher, project ? 'research' : 'chat', project);
 }
 function refresh() {
-  const project = currentProject();
-  navEntry();
-  floatingEntry(project);
-  projectEntries(project);
+  document.querySelectorAll('.xt-nav, .xt-dock, .exchange-twin-actions').forEach((node) => node.remove());
 }
 if (typeof document !== 'undefined') {
   const app = document.querySelector('main') || document.body;

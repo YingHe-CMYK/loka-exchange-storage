@@ -14,6 +14,10 @@ const releaseAssets = new Set([
   '/company-contact.js', '/company-contacts.json', '/exchange-twin.js', '/exchange-twin.css',
   '/exchange-pricing.js', '/exchange-value-ui.css', '/exchange-valuation-board.js',
   '/exchange-valuation-detail.js',
+  '/agent-conversational-bridge.css', '/agent-conversational-bridge.js',
+  '/loka-plex.css', '/production-account.css', '/production-account.js', '/account-sdk.js',
+  '/debt-desk.html', '/debt-desk.css', '/debt-desk.js',
+  '/match.html', '/match.css', '/match.js',
 ]);
 
 // Only forward an explicit browser subscription. Exchange cookies, account
@@ -67,6 +71,13 @@ export function makeExchangeWorker(privateDetails) {
   return { async fetch(request, env) {
     const url = new URL(request.url);
     const path = url.pathname;
+    let normalized;
+    try{normalized=decodeURIComponent(path).replace(/\\/g,'/').replace(/\/{2,}/g,'/').toLowerCase()}
+    catch{return new Response(null,{status:400})}
+    const retired=()=>new Response(null,{status:410,headers:{'Cache-Control':'no-store','X-Robots-Tag':'noindex'}});
+    if(/^\/(?:agents|agent-dividends)(?:[./;]|$)/.test(normalized))return retired();
+    if(normalized.startsWith('/api/v2/af/') && (path!=='/api/v2/af/assets'||request.method!=='GET') ||
+        normalized.endsWith('/settle-demo'))return retired();
     if(path==='/api/match-push')return matchPush(request,env);
     if(path==='/api/storage/health'){
       if(request.method!=='GET')return new Response(null,{status:405,headers:{Allow:'GET'}});
@@ -75,7 +86,7 @@ export function makeExchangeWorker(privateDetails) {
     }
     if(path.startsWith('/api/v2/')){
       if(!['GET','POST'].includes(request.method))return new Response(null,{status:405,headers:{Allow:'GET, POST'}});
-      if(request.method==='POST'&&request.headers.get('origin')&&request.headers.get('origin')!==url.origin)
+      if(request.method==='POST' && (url.origin!==publicOrigin || (path!=='/api/v2/stripe/webhook'&&request.headers.get('origin')!==publicOrigin)))
         return Response.json({error:'Origin mismatch'},{status:403,headers:{'Cache-Control':'no-store'}});
       if(env.STORAGE_DISABLED==='1'||!env.STORAGE)return Response.json({error:'Storage service temporarily disabled'},{status:503,headers:{'Cache-Control':'no-store'}});
       return env.STORAGE.fetch(request);
@@ -85,7 +96,34 @@ export function makeExchangeWorker(privateDetails) {
     if(path==='/sitemap.xml')return new Response('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'+['/',...companies.map(([domain])=>pathFor(domain))].map(p=>'<url><loc>'+publicOrigin+p+'</loc></url>').join('')+'</urlset>',{headers:{'content-type':'application/xml; charset=utf-8'}});
     if (path.startsWith('/api/twin-contact/')) return twinContact(request, env, twinOrigins);
     if (path.startsWith('/api/twin-research/')) return twinResearch(request, env, twinOrigins);
-    if (releaseAssets.has(path) || path.startsWith('/badges/')) return env.ASSETS.fetch(request);
+    if(path==='/match'||path==='/match/'){
+      if(request.method!=='GET'&&request.method!=='HEAD')return new Response(null,{status:405,headers:{Allow:'GET, HEAD'}});
+      const page=await env.ASSETS.fetch(new Request(new URL('/match.html',url),{method:request.method}));
+      const headers=new Headers(page.headers);
+      headers.set('Content-Type','text/html; charset=utf-8');
+      headers.set('Cache-Control','no-cache, must-revalidate');
+      headers.set('X-Content-Type-Options','nosniff');
+      headers.set('X-Robots-Tag','noindex, nofollow');
+      return new Response(page.body,{status:page.status,headers});
+    }
+    if(path==='/debt-desk'||path==='/debt-desk/'||path==='/debt-desk/source'||path==='/debt-desk/nodes'||/^\/debt-desk\/(?:underwrite|match)\/[^/]+$/.test(path)){
+      if(request.method!=='GET'&&request.method!=='HEAD')return new Response(null,{status:405,headers:{Allow:'GET, HEAD'}});
+      const page=await env.ASSETS.fetch(new Request(new URL('/debt-desk.html',url),{method:request.method}));
+      const headers=new Headers(page.headers);
+      headers.set('Content-Type','text/html; charset=utf-8');
+      headers.set('Cache-Control','no-cache, must-revalidate');
+      headers.set('X-Content-Type-Options','nosniff');
+      headers.set('X-Robots-Tag','noindex, nofollow');
+      return new Response(page.body,{status:page.status,headers});
+    }
+    if(releaseAssets.has(path)){
+      const original=await env.ASSETS.fetch(request);
+      const headers=new Headers(original.headers);
+      headers.set('Cache-Control','no-cache, must-revalidate');
+      headers.set('X-Content-Type-Options','nosniff');
+      return new Response(original.body,{status:original.status,headers});
+    }
+    if(path.startsWith('/badges/'))return env.ASSETS.fetch(request);
     if (path === '/api/valuations') {
       if (request.method !== 'GET') return new Response(null, {status:405, headers:{Allow:'GET'}});
       try {
@@ -123,14 +161,20 @@ export function makeExchangeWorker(privateDetails) {
     return rewriter
       .on('title', {element(title) {
         title.after(twinMeta(env.LOKA_TWIN_ENTRY) +
+          '<script>try{for(let i=localStorage.length-1;i>=0;i--){const k=localStorage.key(i);if(k&&k.startsWith("loka:matching:v1:"))localStorage.removeItem(k);}}catch{}</script>' +
           '<link rel="stylesheet" href="/exchange-value-ui.css"><link rel="stylesheet" href="/exchange-twin.css">' +
           '<link rel="modulepreload" href="/exchange-pricing.js">' +
-          '<script defer src="/company-contact.js"></script><script type="module" src="/exchange-twin.js"></script>',
+          '<script defer src="/company-contact.js"></script><script type="module" src="/exchange-twin.js?v=live5"></script>' +
+          '<link rel="stylesheet" href="/production-account.css?v=hotfix1"><script defer src="/production-account.js?v=hotfix1"></script>' +
+          '<script defer src="/agent-conversational-bridge.js?v=live7"></script>',
           {html:true});
       }})
+      .on('html', {element(html) {
+        html.append('<link rel="stylesheet" href="/agent-conversational-bridge.css?v=live9">', {html:true});
+      }})
       .on('script[src^="/market.js"]', {element(script) {
-        script.before('<script src="/exchange-valuation-board.js"></script>', {html:true});
-        script.after('<script src="/exchange-valuation-detail.js"></script>', {html:true});
+        script.before('<script src="/exchange-valuation-board.js?v=live9"></script>', {html:true});
+        script.after('<script src="/exchange-valuation-detail.js?v=live9"></script>', {html:true});
       }})
       .transform(response);
   }};

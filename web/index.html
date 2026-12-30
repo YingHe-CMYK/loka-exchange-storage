@@ -64,23 +64,26 @@ function marketRankRow(project,value,number) {
  const company='<a class="name" href="'+url+'">'+companyLogo(project)+esc(project.name)+'</a><small class="rank-category">'+esc(project.category||'')+'</small><time class="rank-mobile-value-date" datetime="'+esc(value.displayDate)+'">'+esc(value.displayDate)+'</time>';
  return '<tr><td>'+number+'</td><td>'+company+'</td><td class="value-type">'+esc(value.label)+'</td><td class="value-date"><time datetime="'+esc(value.displayDate)+'">'+esc(value.displayDate)+'</time></td>'+rankValuationCell(project,value)+'</tr>';
 }
-function home(){app.innerHTML='<div class="exchange-cover rank-cover"><div><section class="market-intro"><h1>AI-Native Cash Flow Exchange</h1><p>Founders raise capital by showing how their companies earn revenue, and institutional investors can review the underlying records and financing terms, then apply to invest. <a href="#cashflow-market">View open rounds →</a></p></section><form class="market-search" role="search"><a href="#add-startup"><span aria-hidden="true">＋</span> Add startup</a></form></div></div><div class="market-nav"><a class="market-buy-sell" href="#acquire">Buy/sell</a><a href="#buyer-search">My searches</a><a class="institution-link" href="/investor.html">Institutional investing</a><a href="#stats">Stats</a><a href="#dashboard">Dashboard</a></div><section><div class="bar"><h2 id="leaderboard">Revenue leaderboard</h2><div><input id="query" aria-label="Search companies" placeholder="Search companies"><select id="filter" aria-label="Round status"><option>All companies</option><option>Open rounds</option></select><select aria-label="Rank companies by" id="ranking"><option value="mrr">Highest MRR</option><option value="growth">Fastest monthly growth</option><option value="allocation">Largest open allocation</option></select></div></div><div class="table"><table><thead><tr><th>#</th><th>Company</th><th>Founder</th><th title="Monthly recurring revenue in USD">MRR</th><th class="rank-valuation" title="Sort by valuation">Valuation</th><th>MoM growth</th><th>Open allocation</th></tr></thead><tbody id="body"></tbody></table></div></section><section id="publicInventory"><div data-rounds></div><div data-sales></div></section>';const rounds=app.lastElementChild,board=app.querySelector('#leaderboard').closest('section'),nav=app.querySelector('.market-nav');nav.after(board,rounds);board.classList.add('ranking-panel');
+function home(){app.innerHTML='<div class="exchange-cover rank-cover"><div><section class="market-intro"><h1>AI-Native Cash Flow Exchange</h1><p>Founders raise capital by showing how their companies earn revenue, and institutional investors can review the underlying records and financing terms, then apply to invest. <a href="#cashflow-market">View open rounds →</a></p></section><form class="market-search" role="search"><a href="#add-startup"><span aria-hidden="true">＋</span> Add startup</a></form></div></div><div class="market-nav"><a class="market-buy-sell" href="#acquire">Buy/sell</a><a href="#buyer-search">My searches</a><a class="institution-link" href="/investor.html">Institutional investing</a><a href="#stats">Stats</a><a href="#dashboard">Dashboard</a></div><section><div class="bar"><h2 id="leaderboard">Revenue leaderboard</h2><div><input id="query" aria-label="Search companies" placeholder="Search companies"><select id="filter" aria-label="Round status"><option>All companies</option><option>Open rounds</option></select><select aria-label="Rank companies by" id="ranking"><option value="mrr">Highest MRR</option><option value="growth">Fastest monthly growth</option><option value="allocation">Largest open allocation</option></select></div></div><div class="table"><table><thead><tr><th>#</th><th>Company</th><th>Founder</th><th title="Monthly recurring revenue in USD">MRR</th><th class="rank-valuation" title="Sort by valuation">Valuation</th><th>MoM growth</th><th>Open allocation</th></tr></thead><tbody id="body"></tbody></table></div></section><section id="publicInventory" hidden><div data-sales></div></section>';const rounds=app.lastElementChild,board=app.querySelector('#leaderboard').closest('section'),nav=app.querySelector('.market-nav');nav.after(board,rounds);board.classList.add('ranking-panel');
  // Several legacy wrappers render synchronously at startup. Only fetch for the surviving view.
  let activeRounds=null;
  queueMicrotask(async()=>{
    if(!rounds.isConnected)return;
-   const sales=rounds.querySelector('[data-sales]'), financing=rounds.querySelector('[data-rounds]');
+   const sales=rounds.querySelector('[data-sales]');
    roundApi('sales').then(({listings})=>{
      const visible=listings.filter(s=>isPublicOpportunity(s)&&Number.isFinite(s.asking)&&s.asking>0);
-     sales.innerHTML='<div class="line"><h2>Businesses for sale</h2>'+link('acquire','Buy/sell')+'</div>'+
-       (visible.length?'<div class="cards">'+visible.slice(0,3).map(s=>'<a class="card" href="#sale-listing/'+esc(s.id)+'"><b>'+esc(s.name)+'</b><p>'+esc(s.sector)+'</p>'+fmt(s.asking)+' asking price</a>').join('')+'</div>':'<p>No public sale listings.</p>');
-   }).catch(()=>{sales.innerHTML='<p>Sale listings unavailable. '+link('acquire','Check listings')+'</p>'});
+     if(visible.length){
+       rounds.hidden=false;
+       sales.innerHTML='<div class="line"><h2>Businesses for sale</h2>'+link('acquire','Buy/sell')+'</div><div class="cards">'+visible.slice(0,3).map(s=>'<a class="card" href="#sale-listing/'+esc(s.id)+'"><b>'+esc(s.name)+'</b><p>'+esc(s.sector)+'</p>'+fmt(s.asking)+' asking price</a>').join('')+'</div>';
+     }else{
+       sales.innerHTML='';
+       rounds.hidden=true;
+     }
+   }).catch(()=>{sales.innerHTML='';rounds.hidden=true;});
    try{
      const data=await roundApi('market');
      activeRounds=data.rounds.filter(r=>isPublicOpportunity(r)&&r.available>0);
-     financing.innerHTML='<div class="line"><h2>Open rounds</h2>'+link('cashflow-market','View rounds')+'</div>'+
-      (activeRounds.length?'<div class="cards">'+activeRounds.slice(0,3).map(r=>'<a class="card" href="#financing/'+esc(r.id)+'"><b>'+esc(r.name)+'</b><p>'+esc(r.sector)+'</p>'+fmt(r.available)+' available</a>').join('')+'</div>':'<p>No open financing rounds.</p>');
-   }catch{activeRounds=false;financing.innerHTML='<p>Financing rounds unavailable. '+link('cashflow-market','Check rounds')+'</p>'}
+   }catch{activeRounds=false;}
    if(board.isConnected&&!usesCompanyDirectory())paint()
  });
  function usesCompanyDirectory(){return ranking.value==='valuation'||(ranking.value!=='allocation'&&!filter.selectedIndex)}
