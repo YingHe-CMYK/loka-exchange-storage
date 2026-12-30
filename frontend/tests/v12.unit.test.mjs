@@ -13,6 +13,7 @@ import {
   buildOrdersCsv,
   buildPreipoOrderbook,
   buyPer1000ToYieldPct,
+  computeCashflowAiTelemetry,
   computeIssuerListingPlan,
   computeNodeTierAuto,
   computeNodeYieldBreakdown,
@@ -45,6 +46,7 @@ import {
   ASSET_CLASSES,
   COMPUTE_POOLS,
   buildMcpPluginConfig,
+  computeGpuAiTelemetry,
   computeGpuExitSettlement,
   computeGpuLoanProjection,
 } from '../match-v12/compute.js';
@@ -55,7 +57,9 @@ import {
   buildAgentTradeProposal,
   buildV16McpSnippet,
   computeAiAssetSignal,
+  computeTraderTicker,
   createInitialV16State,
+  generateOhlcvSeries,
   renderV16App,
 } from '../match-v12/markets.js';
 
@@ -519,7 +523,7 @@ test('17. V16 Compute Leaderboard (4 Pools), Phala Detail Analytics & Standalone
   assert.ok(gpuBoard.includes('Helios DC'));
   assert.ok(gpuBoard.includes('Aegis AI'));
 
-  const gpuDetail = renderV16App(createInitialV16State({ tab: 'gpu', selectedId: 'phala-b300-fleet', computeMode: 'profit_share', residualPct: 50 }));
+  const gpuDetail = renderV16App(createInitialV16State({ tab: 'gpu', selectedId: 'phala-b300-fleet', bottomTab: 'asset', computeMode: 'profit_share', residualPct: 50 }));
   assert.ok(gpuDetail.includes('Loss Payee'));
   assert.ok(gpuDetail.includes('$837.9k') && gpuDetail.includes('$747.3k'));
   assert.ok(gpuDetail.includes('26.71%') && gpuDetail.includes('43.48%'));
@@ -534,7 +538,7 @@ test('17. V16 Compute Leaderboard (4 Pools), Phala Detail Analytics & Standalone
 
 test('18. V16 Red-Team Regression Gate (Waterfall netWithLoka, Helios 1.15x Lease, Pool-Specific Residual, Category)', () => {
   // P0-1: Stress tab displays actual positive netWithLoka gain instead of $0 undefined
-  const stressHtml = renderV16App(createInitialV16State({ tab: 'cash', selectedId: 'pingo.ai', cashTab: 'stress', amount: 5000 }));
+  const stressHtml = renderV16App(createInitialV16State({ tab: 'cash', selectedId: 'pingo.ai', chartMode: 'model', cashTab: 'stress', amount: 5000 }));
   assert.ok(stressHtml.includes('+$'), 'Stress waterfall must display positive Net P&L via netWithLoka');
 
   // P0-3 & P0-8: Helios H200 uses 1.15x lease multiple ($11,500 on $10,000) & $4.20M residual base (not hardcoded $7.60M)
@@ -543,7 +547,7 @@ test('18. V16 Red-Team Regression Gate (Waterfall netWithLoka, Helios 1.15x Leas
   assert.equal(heliosLease.totalCashbackUsd, 11500);
   assert.equal(heliosLease.netProfitUsd, 1500);
 
-  const heliosDetail = renderV16App(createInitialV16State({ tab: 'gpu', selectedId: 'helios-h200-sxm', computeMode: 'profit_share', residualPct: 50 }));
+  const heliosDetail = renderV16App(createInitialV16State({ tab: 'gpu', selectedId: 'helios-h200-sxm', chartMode: 'model', computeMode: 'profit_share', residualPct: 50 }));
   assert.ok(heliosDetail.includes('$2.73M'), 'Helios 50% residual quick button must use $4.20M base -> $2.73M');
   assert.equal(heliosDetail.includes('$4.94M'), false, 'Helios must not hardcode $7.60M DGX residual $4.94M');
 });
@@ -578,16 +582,82 @@ test('19. V19 Gated Agent Vault (Locked Until Registered), Lower Category Tabs &
   assert.ok(homeReg.includes('启动 Agent 自动交易') && homeReg.includes('批准由 Agent 成交'));
   assert.ok(homeReg.includes('复制策略'));
 
-  // Level 2 Detail Page MUST include live Order Book (asks, bids, spread, depth) + Fundamentals tab
+  // Level 2 Detail Page MUST include live 8-level Order Book + Fundamentals tab (under model/asset)
   const detailCash = renderV16App(createInitialV16State({ tab: 'cash', selectedId: 'pingo.ai', execMode: 'confirm' }));
   assert.ok(detailCash.includes('盘口深度') && detailCash.includes('最新成交') && detailCash.includes('盘口总深度'));
-  assert.ok(detailCash.includes('基本面与账本核验'));
   assert.ok(detailCash.includes('批准 Agent Buy'));
+  const detailModel = renderV16App(createInitialV16State({ tab: 'cash', selectedId: 'pingo.ai', chartMode: 'model' }));
+  assert.ok(detailModel.includes('基本面与账本核验'));
 
   const ob = buildAssetOrderBook(stReg.projects[0], 1.0);
-  assert.equal(ob.asks.length, 5);
-  assert.equal(ob.bids.length, 5);
+  assert.equal(ob.asks.length, 8);
+  assert.equal(ob.bids.length, 8);
   assert.ok(ob.totalDepthUsd > 0);
   const sig = computeAiAssetSignal(stReg.projects[0], true);
   assert.ok(sig.score >= 72 && sig.score <= 97);
+});
+
+test('20. V20 Binance-Grade Level 2 Trading Terminal (K-Line OHLCV, Depth, 24H Ticker, Money Flow, Slippage & 25-100% Dock)', () => {
+  const stCash = createInitialV16State({ tab: 'cash', selectedId: 'pingo.ai' });
+  const pingo = stCash.projects.find((p) => p.domain === 'pingo.ai' || p.id === 'pingo.ai') || stCash.projects[0];
+  const series = generateOhlcvSeries(pingo, '1H', 1.0);
+  assert.equal(series.candles.length, 32);
+  assert.equal(series.ma7.length, 32);
+  assert.equal(series.ma25.length, 32);
+
+  const tk = computeTraderTicker(pingo, stCash);
+  assert.ok(tk.low24h <= tk.lastPrice && tk.lastPrice <= tk.high24h);
+  assert.equal(tk.flow.rows.length, 3);
+  assert.equal(tk.slippageRows.length, 4);
+
+  // Cashflow Level 2 renders Binance live ticker bar, K-line default chart, 8-level Order Book, 25-100% buttons & Money Flow workbench
+  const cashHtml = renderV16App(stCash);
+  assert.ok(cashHtml.includes('标记 / 公允价') && cashHtml.includes('24H 最高') && cashHtml.includes('24H 最低') && cashHtml.includes('未平仓 / 池深度'));
+  assert.ok(cashHtml.includes('K线图') && cashHtml.includes('深度图') && cashHtml.includes('MA(7)') && cashHtml.includes('MA(25)'));
+  assert.ok(cashHtml.includes('15m') && cashHtml.includes('1H') && cashHtml.includes('4H') && cashHtml.includes('1D') && cashHtml.includes('1W'));
+  assert.ok(cashHtml.includes('24H 资金流向分析') && cashHtml.includes('交易冲击成本与滑点矩阵') && cashHtml.includes('Agent 成交占比 94.2%'));
+  assert.ok(cashHtml.includes('25%') && cashHtml.includes('50%') && cashHtml.includes('75%') && cashHtml.includes('100%'));
+  assert.ok(cashHtml.includes('最大可买') && cashHtml.includes('预估滑点'));
+
+  // Depth chart mode renders cumulative bid/ask walls
+  const depthHtml = renderV16App(createInitialV16State({ tab: 'cash', selectedId: 'pingo.ai', chartMode: 'depth' }));
+  assert.ok(depthHtml.includes('depth-area-bid') && depthHtml.includes('depth-area-ask'));
+
+  // GPU Compute Debt Level 2 ALSO uses full Binance trading terminal + Yield Model + Asset Info tab
+  const gpuHtml = renderV16App(createInitialV16State({ tab: 'gpu', selectedId: 'phala-b300-fleet' }));
+  assert.ok(gpuHtml.includes('B300 / USD') && gpuHtml.includes('收益/残值模型') && gpuHtml.includes('资产档案与风控证明'));
+  assert.ok(gpuHtml.includes('24H 资金流向分析') && gpuHtml.includes('盘口深度'));
+});
+
+test('21. V21 True AI-Native Exchange (Glass Floor + Locked Vault, Quant Telemetry, AI K-Line Overlays, A2A Book & 3-Col Parity)', () => {
+  const stCash = createInitialV16State({ tab: 'cash', selectedId: '' });
+  const pingo = stCash.projects.find((p) => p.domain === 'pingo.ai') || stCash.projects[0];
+  const cfTel = computeCashflowAiTelemetry(pingo, 1.0);
+  assert.ok(cfTel.fairPer1000 > cfTel.bookAskPer1000 && cfTel.basisBps > 0);
+  assert.ok(cfTel.zeroLossDropPct > 20 && cfTel.haltDistancePct === 40);
+
+  const phala = COMPUTE_POOLS[0];
+  const gpuTel = computeGpuAiTelemetry(phala, 50);
+  assert.equal(gpuTel.activeNodes, 19);
+  assert.equal(gpuTel.totalNodes, 32);
+  assert.ok(gpuTel.rentalHedgePct > 50 && gpuTel.lossPayeeVerified === true);
+
+  // Homepage Unregistered = Glass Floor (Live A2A Floor) + Strictly Locked Personal Vault + Intent Synthesis
+  const homeGuest = renderV16App(createInitialV16State({ tab: 'cash', selectedId: '', twinProfile: null }));
+  assert.ok(homeGuest.includes('LIVE A2A EXCHANGE FLOOR') && homeGuest.includes('LOCKED · 未开放'));
+  assert.ok(homeGuest.includes('折价套利 ≥+60bps') && homeGuest.includes('AI 意图扫描'));
+  assert.ok(homeGuest.includes('alpha.twin') && homeGuest.includes('yield.twin'));
+
+  // Level 2 Cashflow = Fixed readable pair PINGO / USD + AI K-line overlays + A2A Radar + PL/MM/TW Book + Split Route + A2A Workbench
+  const cashTerm = renderV16App(createInitialV16State({ tab: 'cash', selectedId: 'pingo.ai' }));
+  assert.ok(cashTerm.includes('PINGO / USD'), 'Cashflow pair must be readable PINGO / USD, not PI / USD');
+  assert.ok(cashTerm.includes('v21-detail-3col') && cashTerm.includes('本标的实时 A2A 博弈与核验流'));
+  assert.ok(cashTerm.includes('v21-fair-line') && cashTerm.includes('v21-guard-line') && cashTerm.includes('v21-pin-buy'));
+  assert.ok(cashTerm.includes('A2A 直连议价可省') && cashTerm.includes('A2A 智能拆单') && cashTerm.includes('A2A 博弈流'));
+  assert.ok(cashTerm.includes('最优价追单') && cashTerm.includes('冰山拆单') && cashTerm.includes('暗池优先'));
+  assert.equal(cashTerm.includes('dock-ledger'), false, 'Level 2 right dock must omit duplicate Zone D ledger for 3-col height parity');
+
+  // Level 2 A2A Negotiations Workbench tab renders live negotiation rows
+  const a2aTabHtml = renderV16App(createInitialV16State({ tab: 'cash', selectedId: 'pingo.ai', bottomTab: 'a2a' }));
+  assert.ok(a2aTabHtml.includes('Tokyo-Yield-Agent') && a2aTabHtml.includes('跟单参数'));
 });

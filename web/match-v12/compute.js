@@ -517,3 +517,68 @@ const loka = createLokaMcpClient({
 const quote = await loka.call('aiusd_quote', { assetClass: 'compute', assetId: 'phala-b300-fleet', amountUsd: 5000 });
 const fill  = await loka.call('aiusd_trade', { side: 'buy', assetClass: 'compute', assetId: 'phala-b300-fleet', amountUsd: 5000 });`;
 }
+
+/**
+ * V21 AI-Native Quant Telemetry for Data Center / GPU Compute Debt Pools
+ * Surfaces live node uptime, Inference/Rental dual-engine hedge ratio, optimal structure & residual break-even
+ */
+export function computeGpuAiTelemetry(pool, residualPct = 50) {
+  const fg = pool?.fleetGrid || { total: 8, online: 8, maintenance: 0, pending: 0 };
+  const activeNodes = Number(fg.online) || 0;
+  const totalNodes = Math.max(1, Number(fg.total) || 1);
+  const onlineRatioPct = Math.round((activeNodes / totalNodes) * 100);
+
+  const recs = Array.isArray(pool?.monthlyRecord) ? pool.monthlyRecord : [];
+  const latest = recs[recs.length - 1] || { inferenceK: 100, rentalK: 100, totalK: 200 };
+  const totalK = Math.max(1, Number(latest.totalK) || Number(latest.inferenceK || 0) + Number(latest.rentalK || 0));
+  const rentalHedgePct = Math.round((Number(latest.rentalK || 0) / totalK) * 100);
+  const inferenceSharePct = Math.max(0, 100 - rentalHedgePct);
+
+  const ps = computeGpuLoanProjection(pool, 10000, 'profit_share', residualPct);
+  const ls = computeGpuLoanProjection(pool, 10000, 'lease', residualPct);
+  const optimalMode = ps.totalCashbackUsd >= ls.totalCashbackUsd ? 'profit_share' : 'lease';
+
+  let breakEvenResidualPct = 100;
+  for (let r = 0; r <= 100; r += 1) {
+    const testPs = computeGpuLoanProjection(pool, 10000, 'profit_share', r);
+    if (testPs.totalCashbackUsd >= ls.totalCashbackUsd) {
+      breakEvenResidualPct = r;
+      break;
+    }
+  }
+
+  const collateralRatioPct = pool?.facilityUsd > 0 ? Math.round((pool.equipmentValueUsd / pool.facilityUsd) * 100) : 130;
+  const opApr = Number(pool?.annualizedOperatingReturnPct) || ps.estAprPct || 16;
+  const fairPricePer1000 = clamp(
+    Math.round(1000 + (opApr - 13) * 1.1 + (pool?.listingTier === 'verified' ? 6 : 2)),
+    1004,
+    1024
+  );
+  const bookAskPer1000 = 1000;
+  const basisBps = Math.round(((fairPricePer1000 - bookAskPer1000) / bookAskPer1000) * 10000);
+  const isArb = basisBps >= 60;
+  const agentBuyPct = clamp(Math.round(62 + basisBps * 0.12 + (pool?.listingTier === 'verified' ? 8 : 0)), 52, 91);
+  const rfqDiscountBps = clamp(Math.round(14 + Math.max(0, basisBps) * 0.08), 12, 32);
+
+  return {
+    activeNodes,
+    totalNodes,
+    onlineRatioPct,
+    rentalHedgePct,
+    inferenceSharePct,
+    fairPricePer1000,
+    bookAskPer1000,
+    basisBps,
+    isArb,
+    optimalMode,
+    breakEvenResidualPct,
+    profitShareAprPct: ps.estAprPct,
+    leaseAprPct: ls.estAprPct,
+    collateralRatioPct,
+    agentBuyPct,
+    rfqDiscountBps,
+    powerStatus: 'NORMAL',
+    lossPayeeVerified: Boolean(pool?.insurance?.propertyLimitUsd > 0),
+    heartbeatSec: pool?.listingTier === 'verified' ? 5 : 9,
+  };
+}

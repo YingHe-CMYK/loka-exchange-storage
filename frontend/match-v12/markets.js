@@ -8,6 +8,7 @@
 import {
   SEED_FALLBACK_ASSETS,
   clamp,
+  computeCashflowAiTelemetry,
   computePoolPricing,
   computeWaterfallScenarios,
   esc,
@@ -18,6 +19,7 @@ import {
 import {
   ARENA_AGENTS,
   COMPUTE_POOLS,
+  computeGpuAiTelemetry,
   computeGpuExitSettlement,
   computeGpuLoanProjection,
 } from './compute.js';
@@ -73,13 +75,56 @@ export function createInitialV16State(overrides = {}) {
     sort: 'value',
     desc: true,
 
-    // Detail analytics & Order Book state
+    // Detail analytics & Binance-grade AI-Native trading terminal state
     cashTab: 'curve', // 'curve' | 'stress' | 'receipts' | 'fundamentals'
+    chartMode: 'kline', // 'kline' | 'depth' | 'model'
+    chartOverlayFair: true,
+    chartOverlayPins: true,
+    chartOverlayGuard: true,
+    tf: '1H', // '15m' | '1H' | '4H' | '1D' | '1W'
     obTab: 'book', // 'book' | 'trades'
+    bottomTab: 'flow', // 'flow' | 'a2a' | 'positions' | 'orders' | 'fills' | 'asset'
+    execAlgo: 'optimal', // 'optimal' | 'iceberg' | 'dark_rfq'
+    useA2aRoute: true,
+    expandedRowId: '',
     stressRatio: 1.0, // 0.50 .. 1.50
     computeMode: 'profit_share', // 'profit_share' | 'lease'
     residualPct: 50, // 0 .. 100
     selectedFleetCell: 0,
+    liveActiveAgents: 312,
+    liveLatencyMs: 112,
+    liveFillsPerMin: 48,
+    livePipeStep: 2,
+    networkFeed: [
+      {
+        ts: '17:58:42',
+        stage: 'FILL',
+        assetId: 'sembly.ai',
+        textZh: 'Tokyo-Yield-Agent ⇄ Pool(sembly.ai) · A2A Buy $10,000 @ $904（折价 +148bps · 省 $22）',
+        textEn: 'Tokyo-Yield-Agent ⇄ Pool(sembly.ai) · A2A Buy $10,000 @ $904 (+148bps · saved $22)',
+      },
+      {
+        ts: '17:58:39',
+        stage: 'RISK',
+        assetId: 'phala-b300-fleet',
+        textZh: 'Guard-Oracle · 核验 Phala 19/32 B300 在线 · Hillsboro 504kW · Loss Payee $12.5M PASS',
+        textEn: 'Guard-Oracle · Verified Phala 19/32 B300 online · 504kW · Loss Payee $12.5M PASS',
+      },
+      {
+        ts: '17:58:35',
+        stage: 'RFQ',
+        assetId: 'pingo.ai',
+        textZh: 'Seoul-Arb-Twin → Pool(pingo.ai) · 询价 $15,000 · AI 公允 $936 vs 盘口 $923 (+141bps)',
+        textEn: 'Seoul-Arb-Twin → Pool(pingo.ai) · RFQ $15,000 · AI Fair $936 vs Book $923 (+141bps)',
+      },
+      {
+        ts: '17:58:31',
+        stage: 'QUOTE',
+        assetId: 'moltsets.com',
+        textZh: 'Stripe 账本快照同步 (6s前) · MoltSets 退款 0.9% · P=qᵗ 重算零亏安全线 -30.6%',
+        textEn: 'Stripe ledger synced (6s ago) · MoltSets refund 0.9% · Zero-loss floor -30.6%',
+      },
+    ],
 
     // Right 380px Execution Dock state
     execMode: 'confirm', // 'managed' (托管) | 'confirm' (确认)
@@ -163,10 +208,14 @@ function getEffectiveTwin(st) {
 
 export function resolveActiveAsset(st) {
   if (!st.selectedId) return null;
+  const target = String(st.selectedId).toLowerCase();
   if (st.tab === 'gpu') {
-    return buildComputeRows().find((p) => p.id === st.selectedId) || null;
+    return buildComputeRows().find((p) => String(p.id).toLowerCase() === target) || null;
   }
-  return buildCashflowRows(st.projects).find((p) => p.id === st.selectedId) || null;
+  const found = buildCashflowRows(st.projects).find((p) => String(p.id).toLowerCase() === target);
+  if (found) return found;
+  const fallback = SEED_FALLBACK_ASSETS.map((o, i) => normalizeDiscoveryProject(o, i)).filter(Boolean);
+  return buildCashflowRows(fallback).find((p) => String(p.id).toLowerCase() === target) || null;
 }
 
 let seqCounter = 1;
@@ -514,19 +563,54 @@ export function buildAgentTradeProposal(st, specificItem = null) {
   };
 }
 
+function formatTradingPair(item) {
+  if (item?.gpu) return `${String(item.code || 'GPU').toUpperCase()} / USD`;
+  const cleaned = String(item?.name || item?.domain || 'ASSET')
+    .replace(/\.[a-z]+$/i, '')
+    .replace(/[^a-zA-Z0-9\s]/g, ' ')
+    .trim()
+    .split(/\s+/)[0];
+  const sym = (cleaned || item?.code || 'LOKA').slice(0, 9).toUpperCase();
+  return `${sym} / USD`;
+}
+
+function renderEqualizer(isBuy = true) {
+  return `<span class="v21-eq ${isBuy ? 'is-buy' : ''}" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>`;
+}
+
+function renderAgentIdenticon(hexStr = 'A9F2', running = false) {
+  const seed = parseInt(String(hexStr).replace(/[^0-9A-F]/gi, ''), 16) || 0xa9f2;
+  const rects = [];
+  for (let y = 0; y < 5; y += 1) {
+    for (let x = 0; x < 3; x += 1) {
+      const bit = (seed >> ((y * 3 + x) % 16)) & 1;
+      if (bit || (x === 2 && y === 2)) {
+        rects.push(`<rect x="${x * 4 + 2}" y="${y * 4 + 2}" width="3.2" height="3.2" fill="currentColor"/>`);
+        if (x < 2) {
+          rects.push(`<rect x="${(4 - x) * 4 + 2}" y="${y * 4 + 2}" width="3.2" height="3.2" fill="currentColor"/>`);
+        }
+      }
+    }
+  }
+  return `<span class="v21-identicon ${running ? 'is-running' : ''}" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24">${rects.join('')}</svg></span>`;
+}
+
 function renderA2APulseStrip(st) {
   const isZh = st.lang === 'zh';
   const t = (zh, en) => (isZh ? zh : en);
-  const lastLog = (st.agentLog || [])[0];
-  const lastTxt = lastLog ? (isZh ? lastLog.textZh : lastLog.textEn) : '';
+  const cashRows = buildCashflowRows(st.projects);
+  const arbCount = cashRows.filter((r) => r.aiTel?.isArb).length;
+  const liveEvent = (st.networkFeed || [])[0] || (st.agentLog || [])[0];
+  const liveTxt = liveEvent ? (isZh ? liveEvent.textZh : liveEvent.textEn) : '';
   return `
     <div class="v19-pulse-strip" aria-label="AI-Native A2A Network Status">
       <div class="frame v19-pulse-inner">
-        <span class="v19-pulse-tag"><i class="live-dot"></i>A2A NETWORK LIVE</span>
-        <span class="v19-pulse-item">${t('在线交易 Agent', 'ACTIVE AGENTS')} <b class="num">312</b></span>
-        <span class="v19-pulse-item">${t('24H Agent 成交占比', 'AGENT SHARE')} <b class="num dir-buy">94.2%</b></span>
-        <span class="v19-pulse-item">${t('平均 A2A 询价', 'A2A LATENCY')} <b class="num">118ms</b></span>
-        <span class="v19-pulse-latest">${esc(lastTxt)}</span>
+        <span class="v19-pulse-tag">${renderEqualizer(true)}<span>A2A NETWORK LIVE</span></span>
+        <span class="v19-pulse-item">${t('账本/硬件心跳', 'ATTESTATION')} <b class="num dir-buy">${cashRows.length}/${cashRows.length} Stripe · 19/32 B300</b></span>
+        <span class="v19-pulse-item">${t('在线 Agent', 'AGENTS')} <b class="num" id="v21LiveAgents">${st.liveActiveAgents || 312}</b></span>
+        <span class="v19-pulse-item">${t('A2A 询价', 'LATENCY')} <b class="num" id="v21LiveLatency">${st.liveLatencyMs || 112}ms</b></span>
+        <button type="button" class="v21-pulse-arb-btn" data-a="risk-filter" data-v="ARB">⚡ ${t(`${arbCount} 池折价 ≥+60bps`, `${arbCount} Arb Pools ≥+60bps`)}</button>
+        <span class="v19-pulse-latest" id="v21LiveWire">${esc(liveTxt)}</span>
       </div>
     </div>`;
 }
@@ -566,41 +650,108 @@ function renderHomeTwinCommandBar(st) {
     growth: t('进取', 'Growth'),
   };
 
-  // Strict Gated / Locked State when User Has NOT Registered a Twin Agent
+  const cashRows = buildCashflowRows(st.projects);
+  const topArb = cashRows.slice().sort((a, b) => (b.aiTel?.basisBps || 0) - (a.aiTel?.basisBps || 0))[0];
+
+  // V21 Glass Floor, Locked Trigger:
+  // Left 58% = 0-second Live Public A2A Exchange Floor (Spectator Mode)
+  // Right 42% = Strictly LOCKED Personal Trading Agent Vault until Twin registered
   if (!twin) {
+    const guestStep = ((st.livePipeStep || 2) % 4) + 1;
+    const riskHint = {
+      conservative: t('单笔上限 $3K · 仅选零亏容错 ≥30% 标的 · -40% 自动熔断', 'Cap $3K · Zero-loss ≥30% only · -40% halt'),
+      balanced: t('单笔上限 $5K · 20% 首损 + Loss Payee 优先 · -40% 自动熔断', 'Cap $5K · 20% buffer + Loss Payee · -40% halt'),
+      growth: t('单笔上限 $10K · 高折价套利 + Phala 70% 分成 · -40% 自动熔断', 'Cap $10K · High-arb + Phala 70% · -40% halt'),
+    }[st.twinRiskDraft || 'balanced'];
+
     return `
-      <section class="v19-agent-locked" aria-label="Locked Autonomous Agent Module">
-        <div class="v19-lock-main">
-          <div class="v19-lock-head">
-            <span class="v19-agent-avatar is-locked" aria-hidden="true">◉</span>
-            <div>
-              <div class="v19-lock-kicker">AUTONOMOUS TRADING AGENT &nbsp;·&nbsp; <span class="v19-lock-pill">LOCKED · 未开放</span></div>
-              <h2>${t('注册 Twin 后解锁你的自主交易 Agent', 'Register Your Twin to Unlock Autonomous Agent Trading')}</h2>
-              <p>${t(
-                '当前处于访客只读态：自主交易 Agent、跨品类策略引擎、A2A 实时撮合流与托管熔断护栏仅对已注册 Twin 开放。下方排行榜数据可先自由浏览。',
-                'Guest preview: Autonomous Trading Agent, cross-asset strategies, and live A2A negotiation stream unlock immediately after 3-second Twin registration.'
-              )}</p>
+      <section class="v21-glass-stage" aria-label="Live A2A Floor and Locked Personal Agent Vault">
+        <!-- Left 58%: Public Live A2A Exchange Floor (Always Alive at T=0s) -->
+        <div class="v21-theater-bay">
+          <div class="v21-theater-head">
+            <div class="v21-theater-title">
+              ${renderEqualizer(true)}
+              <span class="v21-kicker">LIVE A2A EXCHANGE FLOOR</span>
+              <span class="v21-spectator-pill">${t('公开观战 · 全网实时撮合', 'PUBLIC SPECTATOR')}</span>
+            </div>
+            <div class="v21-theater-metrics num">
+              <span>${t('AI 成交占比', 'AI VOL')} <b class="dir-buy">94.2%</b></span>
+              <span>${t('每分撮合', 'FILLS/M')} <b id="v21LiveFpm">${st.liveFillsPerMin || 48}</b></span>
             </div>
           </div>
 
-          <form class="v19-lock-form" id="v17HomeTwinForm">
-            <input id="v17HomeTwinName" type="text" maxlength="32" value="${esc(st.twinNameDraft)}" placeholder="${t('为你的交易 Agent 命名（如 sepera.twin）', 'Name your Trading Agent (e.g. sepera.twin)')}" autocomplete="off" required />
-            <div class="v19-lock-risks">
-              ${['conservative', 'balanced', 'growth']
-                .map(
-                  (rk) => `<button type="button" data-a="twin-risk" data-v="${rk}" class="${st.twinRiskDraft === rk ? 'active' : ''}">${riskLabels[rk]}</button>`
-                )
-                .join('')}
-            </div>
-            <button type="submit" class="solid v19-unlock-btn">${t('注册并解锁交易 Agent →', 'Register & Unlock Agent →')}</button>
-          </form>
-          ${st.notice && !st.selectedId ? `<div class="dock-notice is-${st.noticeTone}" style="margin-top:10px;" role="status">${esc(st.notice)}</div>` : ''}
+          <div class="v19-pipeline v21-guest-pipe" id="v21GuestPipe" aria-label="Live A2A Pipeline">
+            ${[
+              [1, t('01 扫描 17 池', '01 SCAN 17 POOLS')],
+              [2, t('02 A2A 双边询价', '02 A2A RFQ')],
+              [3, t('03 账本/首损核验', '03 GUARD VERIFY')],
+              [4, t('04 自动撮合成交', '04 SETTLE FILL')],
+            ]
+              .map(([n, lbl]) => `<span class="v19-pipe-step ${guestStep === n ? 'active' : ''}">${lbl}</span>`)
+              .join('<i class="v19-pipe-arr">→</i>')}
+          </div>
+
+          <div class="v21-theater-feed" id="v21GuestFeed">
+            ${(st.networkFeed || [])
+              .slice(0, 4)
+              .map(
+                (ev, i) => `
+              <div class="v18-log-row ${i === 0 ? 'is-fresh' : ''}" data-feed-asset="${esc(ev.assetId || '')}">
+                <span class="num v18-log-ts">${esc(ev.ts)}</span>
+                <span class="v18-log-stage is-${ev.stage.toLowerCase()}">${esc(ev.stage)}</span>
+                <span class="v18-log-txt">${esc(isZh ? ev.textZh : ev.textEn)}${i === 0 ? '<i class="v21-cursor"></i>' : ''}</span>
+              </div>`
+              )
+              .join('')}
+          </div>
+
+          ${
+            topArb
+              ? `<div class="v21-shadow-radar">
+                  <span>⚡ ${t(
+                    `影子扫描捕获错价：<b>${esc(topArb.name)}</b> Buy $${topArb.buyPer1000} vs AI公允 $${topArb.aiTel.fairPer1000}（<b class="dir-buy">+${topArb.aiTel.basisBps} bps</b>）— 个人 Agent 未解锁，已跳过执行`,
+                    `Shadow Radar: <b>${esc(topArb.name)}</b> Buy $${topArb.buyPer1000} vs AI Fair $${topArb.aiTel.fairPer1000} (<b class="dir-buy">+${topArb.aiTel.basisBps} bps</b>) — Personal Agent Locked`
+                  )}</span>
+                </div>`
+              : ''
+          }
         </div>
 
-        <div class="v19-lock-preview" aria-hidden="true">
-          <div class="v19-lock-slot"><b>🔒 01 · ${t('自主策略引擎', 'Autonomous Strategy Engine')}</b><small>${t('现金流折价 / Phala 算力债 / 双引擎轮动', 'Cashflow Arb / GPU Debt / Dual Engine')}</small></div>
-          <div class="v19-lock-slot"><b>🔒 02 · ${t('A2A 对手询价流', 'Live A2A Negotiation Stream')}</b><small>${t('实时连接 13 现金流池 + 4 算力池 Agent', 'Live quotes across 17 pool agents')}</small></div>
-          <div class="v19-lock-slot"><b>🔒 03 · ${t('托管执行与 -40% 熔断', 'Managed Execution & -40% Guard')}</b><small>${t('支持全自动 Buy/Sell 或提案一键批准', 'Autonomous or 1-click proposal approval')}</small></div>
+        <!-- Right 42%: Strictly LOCKED Personal Trading Agent Vault -->
+        <div class="v21-locked-vault">
+          <div class="v21-vault-skeleton" aria-hidden="true">
+            <span>STRATEGY: DUAL-ENGINE</span>
+            <span>CAP: $5,000</span>
+            <span>GUARD: -40% AUTO</span>
+          </div>
+          <div class="v21-vault-inner">
+            <div class="v21-vault-head">
+              <span class="v19-lock-pill">■ LOCKED · 未开放</span>
+              <span class="v21-vault-sub">${t('3 秒激活接管执行权', '3s to Unlock Execution')}</span>
+            </div>
+            <h2>${t('注册 Twin 后解锁你的自主交易 Agent', 'Register Your Twin to Unlock Autonomous Agent Trading')}</h2>
+            <form class="v21-vault-form" id="v17HomeTwinForm">
+              <div class="v21-name-row">
+                <input id="v17HomeTwinName" type="text" maxlength="32" value="${esc(st.twinNameDraft)}" placeholder="${t('为你的交易 Agent 命名（如 sepera.twin）', 'Name your Agent (e.g. sepera.twin)')}" autocomplete="off" required />
+                <div class="v21-quick-names">
+                  <button type="button" data-a="quick-twin-name" data-v="alpha.twin">alpha.twin</button>
+                  <button type="button" data-a="quick-twin-name" data-v="yield.twin">yield.twin</button>
+                </div>
+              </div>
+              <div class="v21-vault-risk-row">
+                <div class="v19-lock-risks">
+                  ${['conservative', 'balanced', 'growth']
+                    .map(
+                      (rk) => `<button type="button" data-a="twin-risk" data-v="${rk}" class="${st.twinRiskDraft === rk ? 'active' : ''}">${riskLabels[rk]}</button>`
+                    )
+                    .join('')}
+                </div>
+                <button type="submit" class="solid v19-unlock-btn">${t('解锁交易 Agent →', 'Unlock Agent →')}</button>
+              </div>
+              <div class="v21-risk-hint">${esc(riskHint)} · ${t('获 $50,000 模拟盘', '$50K SIM USD')}</div>
+            </form>
+            ${st.notice && !st.selectedId ? `<div class="dock-notice is-${st.noticeTone}" style="margin-top:8px;" role="status">${esc(st.notice)}</div>` : ''}
+          </div>
         </div>
       </section>`;
   }
@@ -610,23 +761,25 @@ function renderHomeTwinCommandBar(st) {
   const prop = st.pendingProposal;
   const activeStage = st.agentRunning ? ((st.agentCycleCount % 4) + 1) : prop ? 2 : 1;
   const agentHex = Array.from(twin.name).reduce((h, c) => (h * 31 + c.charCodeAt(0)) & 0xffff, 0xa9f2).toString(16).toUpperCase().padStart(4, '0');
+  const activeStrat = AGENT_STRATEGIES.find((s) => s.id === st.agentStrategy) || AGENT_STRATEGIES[2];
 
   return `
-    <section class="v18-agent-desk" aria-label="Autonomous Agent Trading Desk">
-      <!-- Left: Living Twin Agent Persona, Pipeline & Strategy Controls -->
+    <section class="v18-agent-desk v21-console-shell ${st.agentRunning ? 'is-running' : ''}" aria-label="Autonomous Agent Trading Desk">
+      <!-- Left: Living Twin Agent Persona, Pipeline & Structured Mandate Compiler -->
       <div class="v18-agent-left">
         <div class="v18-desk-top">
           <div class="v18-desk-id">
-            <span class="v19-agent-avatar ${st.agentRunning ? 'is-running' : ''}" aria-hidden="true">◉</span>
+            ${renderAgentIdenticon(agentHex, st.agentRunning)}
             <div class="v19-agent-ident">
               <div class="v19-agent-title-row">
                 <b>${esc(twin.name)}</b>
                 <span class="v19-agent-id num">AGENT #0x${agentHex}</span>
                 <span class="v19-agent-state ${st.agentRunning ? 'is-run' : ''}">
-                  ${st.agentRunning ? t(`● 自动运行中 · 第 ${st.agentCycleCount} 轮`, `● RUNNING · CYCLE ${st.agentCycleCount}`) : t('● 在线待命', '● ONLINE READY')}
+                  ${renderEqualizer(st.agentRunning)}
+                  ${st.agentRunning ? t(`自动运行中 · 第 ${st.agentCycleCount} 轮`, `RUNNING · CYCLE ${st.agentCycleCount}`) : t('在线待命 · 已接管', 'ONLINE · ARMED')}
                 </span>
               </div>
-              <small>${t(`风险档位：${riskLabels[twin.riskTier] || '平衡'} · 跨品类监控 13 现金流池 + 4 算力借贷池`, `${riskLabels[twin.riskTier] || 'Balanced'} · Monitoring 13 Cashflow + 4 GPU Pools`)}</small>
+              <small>${t(`风险档位：${riskLabels[twin.riskTier] || '平衡'} · 24/7 盯盘 13 现金流账本 + 4 算力池遥测`, `${riskLabels[twin.riskTier] || 'Balanced'} · Monitoring 13 Cashflow + 4 GPU Pools`)}</small>
             </div>
           </div>
           <div class="v18-desk-controls">
@@ -650,48 +803,43 @@ function renderHomeTwinCommandBar(st) {
             [3, t('03 护栏/首损核验', '03 GUARD CHECK')],
             [4, t('04 自动 Buy/Sell', '04 SETTLE FILL')],
           ]
-            .map(([n, lbl]) => `<span class="v19-pipe-step ${activeStage === n ? 'active' : ''}">${lbl}</span>`)
+            .map(([n, lbl]) => `<span class="v19-pipe-step ${activeStage === n ? (st.agentRunning ? 'active is-scanning' : 'active') : ''}">${lbl}</span>`)
             .join('<i class="v19-pipe-arr">→</i>')}
         </div>
 
-        <div class="v18-strat-grid">
-          ${AGENT_STRATEGIES.map(
-            (s) => `
-            <button type="button" class="v18-strat-card ${st.agentStrategy === s.id ? 'active' : ''}" data-a="agent-strategy" data-v="${s.id}">
-              <div class="v18-strat-head">
-                <b>${esc(isZh ? s.nameZh : s.nameEn)}</b>
-                <span>${st.agentStrategy === s.id ? '●' : '○'}</span>
-              </div>
-              <small>${esc(isZh ? s.descZh : s.descEn)}</small>
-            </button>`
-          ).join('')}
+        <!-- Structured Mandate Compiler (Zero Chatbox) -->
+        <div class="v21-mandate-bar">
+          <span class="v21-mandate-lbl">${t('策略编译', 'MANDATE')}</span>
+          <div class="v21-mandate-chips">
+            ${AGENT_STRATEGIES.map(
+              (s) => `<button type="button" class="v21-m-chip ${st.agentStrategy === s.id ? 'active' : ''}" data-a="agent-strategy" data-v="${s.id}">${esc(isZh ? s.nameZh : s.nameEn)}</button>`
+            ).join('')}
+          </div>
+          <span class="v21-mandate-sep">|</span>
+          <div class="v18-cap-seg">
+            ${[3000, 5000, 10000]
+              .map((cap) => `<button type="button" data-a="agent-cap" data-v="${cap}" class="${st.managedCapUsd === cap ? 'active' : ''}">${t('上限', 'Cap')} ${fmtCompact(cap)}</button>`)
+              .join('')}
+          </div>
         </div>
 
         <div class="v18-guard-bar">
-          <div class="v18-cap-group">
-            <span>${t('单笔上限', 'MAX / TRADE')}</span>
-            <div class="v18-cap-seg">
-              ${[3000, 5000, 10000]
-                .map((cap) => `<button type="button" data-a="agent-cap" data-v="${cap}" class="${st.managedCapUsd === cap ? 'active' : ''}">${fmtCompact(cap)}</button>`)
-                .join('')}
-            </div>
-          </div>
+          <div class="v21-mandate-summary">${esc(isZh ? activeStrat.descZh : activeStrat.descEn)} · ${t('强制 20% 首损 / Loss Payee + -40% 熔断', 'Enforced 20% Buffer / Loss Payee + -40% Halt')}</div>
           <div class="v18-telemetry">
             <span>${t('可用', 'AVAIL')} <b class="num">${money(st.balanceUsd)}</b></span>
             <span>${t('持仓', 'HELD')} <b class="num">${money(posValue)}</b></span>
             <span>${t('预计收益', 'EST. GAIN')} <b class="num dir-buy">+${money(estFloatingGain)}</b></span>
-            <span>${t('熔断', 'GUARD')} <b class="num">-40% ON</b></span>
           </div>
         </div>
         ${st.notice && !st.selectedId ? `<div class="dock-notice is-${st.noticeTone}" style="margin-top:8px;" role="status">${esc(st.notice)}</div>` : ''}
       </div>
 
-      <!-- Right: Live Agent-to-Agent Execution Stream & Pending Proposals -->
+      <!-- Right: Live Agent-to-Agent Execution Stream & Structured Execution Diff Proposal -->
       <div class="v18-agent-right">
         <div class="v18-stream-head">
           <div>
-            <span class="v16-eyebrow"><i class="live-dot"></i> AGENT-TO-AGENT LIVE STREAM</span>
-            <b>${t('Agent 实时撮合与交易流', 'Live A2A Execution Log')}</b>
+            <span class="v16-eyebrow">${renderEqualizer(true)} AGENT-TO-AGENT LIVE STREAM</span>
+            <b>${t('实时 A2A 撮合与提案 Diff', 'Live A2A Execution & Diff')}</b>
           </div>
           <button type="button" class="v18-scan-btn" data-a="agent-step">⚡ ${t('立即扫描 1 轮', 'Scan Now')}</button>
         </div>
@@ -701,10 +849,15 @@ function renderHomeTwinCommandBar(st) {
             ? `<div class="v18-prop-box">
                 <div class="v18-prop-top">
                   <span class="v16-side-tag is-buy">Buy</span>
-                  <b>${esc(twin.name)} 提案：${esc(prop.assetName)} · ${money(prop.faceValue)}</b>
+                  <b>${esc(twin.name)} ↔ ${esc(prop.counterparty)} · ${esc(prop.assetName)}</b>
                   <span class="num dir-buy">${esc(prop.estGainLabel)}</span>
                 </div>
-                <small>${esc(prop.counterparty)} · ${esc(prop.reason)}</small>
+                <div class="v21-prop-diff num">
+                  <span>${t('余额 Diff', 'Bal Diff')}: ${money(st.balanceUsd)} → <b>${money(Math.max(0, st.balanceUsd - prop.payUsd))}</b></span>
+                  <span>A2A 路由省 <b class="dir-buy">-18bps</b></span>
+                  <span>✓ ${t('护栏核验 PASS', 'GUARDS PASS')}</span>
+                </div>
+                <small>${esc(prop.reason)}</small>
                 <div class="v18-prop-actions">
                   <button type="button" class="solid v18-prop-ok" data-a="approve-proposal">✓ ${t(`批准由 Agent 成交 (${money(prop.payUsd)})`, `Approve Agent Buy (${money(prop.payUsd)})`)}</button>
                   <button type="button" class="v18-prop-skip" data-a="skip-proposal">${t('跳过', 'Skip')}</button>
@@ -717,11 +870,11 @@ function renderHomeTwinCommandBar(st) {
           ${(st.agentLog || [])
             .slice(0, prop ? 3 : 5)
             .map(
-              (ev) => `
-            <div class="v18-log-row">
+              (ev, i) => `
+            <div class="v18-log-row ${i === 0 ? 'is-fresh' : ''}">
               <span class="num v18-log-ts">${esc(ev.ts)}</span>
               <span class="v18-log-stage is-${ev.stage.toLowerCase()}">${esc(ev.stage)}</span>
-              <span class="v18-log-txt">${esc(isZh ? ev.textZh : ev.textEn)}</span>
+              <span class="v18-log-txt">${esc(isZh ? ev.textZh : ev.textEn)}${i === 0 ? '<i class="v21-cursor"></i>' : ''}</span>
             </div>`
             )
             .join('')}
@@ -733,6 +886,7 @@ function renderHomeTwinCommandBar(st) {
 export function buildCashflowRows(projects) {
   return (projects || []).map((p, idx) => {
     const q = computePoolPricing(p, 1.0);
+    const aiTel = computeCashflowAiTelemetry(p, 1.0);
     const netReturnPct = q.buyPer1000 > 0 ? Number((((1000 - q.buyPer1000) / q.buyPer1000) * 100).toFixed(1)) : 0;
     const spreadPct = q.buyPer1000 > 0 ? Number((((q.buyPer1000 - q.sellPer1000) / q.buyPer1000) * 100).toFixed(2)) : 0;
     const apyPct = q.t > 0 ? Number(((netReturnPct / q.t) * 12).toFixed(1)) : netReturnPct;
@@ -758,6 +912,7 @@ export function buildCashflowRows(projects) {
       riskState: q.riskState,
       vol24h: Math.round(p.mrr * 1.45),
       activeAgents,
+      aiTel,
     };
   });
 }
@@ -777,23 +932,27 @@ export function buildComputeRows() {
     activeAgents: 14 + idx * 9,
     aprLow: Math.min(p.historicalLoanAprPct, p.annualizedOperatingReturnPct),
     aprHigh: Math.max(p.headlineLoanAprPct || p.historicalLoanAprPct, p.annualizedOperatingReturnPct),
+    aiTel: computeGpuAiTelemetry(p, 50),
   }));
 }
 
 export function buildAssetOrderBook(item, stressRatio = 1.0) {
   const isGpu = Boolean(item.gpu);
   if (isGpu) {
+    const tel = item.aiTel || computeGpuAiTelemetry(item, 50);
     const mid = 1000;
-    const baseDepth = Math.round((item.remainingUsd || item.facilityUsd * 0.25) / 14);
-    const asks = [5, 4, 3, 2, 1].map((lvl) => {
+    const baseDepth = Math.round((item.remainingUsd || item.facilityUsd * 0.25) / 20);
+    const askTags = ['PL', 'PL', 'MM', 'MM', 'PL', 'MM', 'TW', 'PL'];
+    const bidTags = ['TW', 'MM', 'TW', 'TW', 'MM', 'TW', 'MM', 'TW'];
+    const asks = [8, 7, 6, 5, 4, 3, 2, 1].map((lvl, idx) => {
       const px = mid + lvl * 2;
-      const sz = Math.max(15000, Math.round(baseDepth * (0.6 + lvl * 0.28) / 1000) * 1000);
-      return { price: px, sizeUsd: sz, label: `$${px}` };
+      const sz = Math.max(12000, Math.round((baseDepth * (0.5 + lvl * 0.22)) / 1000) * 1000);
+      return { price: px, sizeUsd: sz, label: `$${px}`, agentTag: askTags[idx % askTags.length], isArb: px < tel.fairPricePer1000 };
     });
-    const bids = [1, 2, 3, 4, 5].map((lvl) => {
-      const px = Math.round(mid * (1 - (item.secondarySellHaircutPct || 3.5) / 100) - (lvl - 1) * 3);
-      const sz = Math.max(12000, Math.round(baseDepth * (0.75 + lvl * 0.24) / 1000) * 1000);
-      return { price: px, sizeUsd: sz, label: `$${px}` };
+    const bids = [1, 2, 3, 4, 5, 6, 7, 8].map((lvl, idx) => {
+      const px = Math.round(mid * (1 - (item.secondarySellHaircutPct || 3.5) / 100) - (lvl - 1) * 2);
+      const sz = Math.max(10000, Math.round((baseDepth * (0.62 + lvl * 0.2)) / 1000) * 1000);
+      return { price: px, sizeUsd: sz, label: `$${px}`, agentTag: bidTags[idx % bidTags.length], isArb: false };
     });
     let cumA = 0;
     for (let i = asks.length - 1; i >= 0; i -= 1) {
@@ -807,20 +966,34 @@ export function buildAssetOrderBook(item, stressRatio = 1.0) {
     }
     const maxCum = Math.max(cumA, cumB, 1);
     const buyPct = Math.round((cumB / (cumA + cumB)) * 100);
-    return { asks, bids, maxCum, midLabel: `$1,000 / ${pct(item.aprLow, 1)}–${pct(item.aprHigh, 1)}`, spreadLabel: `${item.secondarySellHaircutPct || 3.5}%`, buyPct, totalDepthUsd: cumA + cumB };
+    return {
+      asks,
+      bids,
+      maxCum,
+      midLabel: `$1,000.00`,
+      spreadLabel: `${item.secondarySellHaircutPct || 3.5}%`,
+      buyPct,
+      totalDepthUsd: cumA + cumB,
+      fairPrice: tel.fairPricePer1000,
+      basisBps: tel.basisBps,
+      rfqDiscountBps: tel.rfqDiscountBps,
+    };
   }
 
   const pr = computePoolPricing(item, stressRatio);
-  const baseUnit = Math.max(8000, Math.round(pr.U / 22 / 1000) * 1000);
-  const asks = [4, 3, 2, 1, 0].map((lvl) => {
+  const tel = computeCashflowAiTelemetry(item, stressRatio);
+  const baseUnit = Math.max(6000, Math.round(pr.U / 28 / 1000) * 1000);
+  const askTags = ['MM', 'PL', 'MM', 'PL', 'MM', 'PL', 'PL', 'PL'];
+  const bidTags = ['TW', 'TW', 'MM', 'TW', 'TW', 'MM', 'TW', 'MM'];
+  const asks = [7, 6, 5, 4, 3, 2, 1, 0].map((lvl, idx) => {
     const px = pr.buyPer1000 + lvl * 2;
-    const sz = Math.round(baseUnit * (0.65 + (lvl + 1) * 0.22) / 1000) * 1000;
-    return { price: px, sizeUsd: sz, label: `$${px}` };
+    const sz = Math.round((baseUnit * (0.55 + (lvl + 1) * 0.18)) / 1000) * 1000;
+    return { price: px, sizeUsd: sz, label: `$${px}`, agentTag: askTags[idx % askTags.length], isArb: px < tel.fairPer1000 && pr.riskState === 'NORMAL' };
   });
-  const bids = [0, 1, 2, 3, 4].map((lvl) => {
-    const px = Math.max(500, pr.sellPer1000 - lvl * 3);
-    const sz = Math.round(baseUnit * (0.85 + (lvl + 1) * 0.24) / 1000) * 1000;
-    return { price: px, sizeUsd: sz, label: `$${px}` };
+  const bids = [0, 1, 2, 3, 4, 5, 6, 7].map((lvl, idx) => {
+    const px = Math.max(500, pr.sellPer1000 - lvl * 2);
+    const sz = Math.round((baseUnit * (0.68 + (lvl + 1) * 0.19)) / 1000) * 1000;
+    return { price: px, sizeUsd: sz, label: `$${px}`, agentTag: bidTags[idx % bidTags.length], isArb: false };
   });
   let cumA = 0;
   for (let i = asks.length - 1; i >= 0; i -= 1) {
@@ -835,7 +1008,723 @@ export function buildAssetOrderBook(item, stressRatio = 1.0) {
   const maxCum = Math.max(cumA, cumB, 1);
   const buyPct = Math.round((cumB / (cumA + cumB)) * 100);
   const spreadPct = pr.buyPer1000 > 0 ? (((pr.buyPer1000 - pr.sellPer1000) / pr.buyPer1000) * 100).toFixed(2) : '0.00';
-  return { asks, bids, maxCum, midLabel: `$${pr.buyPer1000}`, spreadLabel: `${spreadPct}%`, buyPct, totalDepthUsd: cumA + cumB };
+  return {
+    asks,
+    bids,
+    maxCum,
+    midLabel: `$${pr.buyPer1000}.00`,
+    spreadLabel: `${spreadPct}%`,
+    buyPct,
+    totalDepthUsd: cumA + cumB,
+    fairPrice: tel.fairPer1000,
+    basisBps: tel.basisBps,
+    rfqDiscountBps: tel.rfqDiscountBps,
+  };
+}
+
+export function generateOhlcvSeries(item, tf = '1H', stressRatio = 1.0) {
+  const isGpu = Boolean(item.gpu);
+  const pr = isGpu ? null : computePoolPricing(item, stressRatio);
+  const lastClose = isGpu ? 1000 : pr.buyPer1000;
+  const seed = Array.from(String(item.id || 'loka') + tf).reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 1337);
+  const volScale = { '15m': 0.45, '1H': 0.85, '4H': 1.35, '1D': 2.1, '1W': 3.2 }[tf] || 1.0;
+  const baseVol = isGpu ? Math.round((item.facilityUsd * 0.004) / 1000) * 1000 : Math.max(4000, Math.round((item.mrr * 0.08) / 1000) * 1000);
+
+  const count = 32;
+  const rawCloses = [];
+  let cursor = lastClose;
+  let s = seed;
+  const rand = () => {
+    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+  for (let i = 0; i < count; i += 1) {
+    rawCloses.unshift(cursor);
+    const drift = (rand() - 0.52) * 8 * volScale;
+    cursor = clamp(Math.round((cursor - drift) * 10) / 10, isGpu ? 930 : 540, isGpu ? 1045 : 992);
+  }
+  const candles = rawCloses.map((close, idx) => {
+    const open = idx === 0 ? Math.round((close - 2.4) * 10) / 10 : rawCloses[idx - 1];
+    const spread = Math.max(1.5, Math.round((1.8 + rand() * 5.2 * volScale) * 10) / 10);
+    const high = Math.round((Math.max(open, close) + spread * 0.65) * 10) / 10;
+    const low = Math.round((Math.min(open, close) - spread * 0.55) * 10) / 10;
+    const volUsd = Math.round(baseVol * (0.45 + rand() * 1.45));
+    return { idx, open, high, low, close, volUsd, up: close >= open };
+  });
+
+  // Compute MA7 & MA25
+  const ma7 = candles.map((_, i) => {
+    const start = Math.max(0, i - 6);
+    const slice = candles.slice(start, i + 1);
+    return Number((slice.reduce((acc, c) => acc + c.close, 0) / slice.length).toFixed(1));
+  });
+  const ma25 = candles.map((_, i) => {
+    const start = Math.max(0, i - 24);
+    const slice = candles.slice(start, i + 1);
+    return Number((slice.reduce((acc, c) => acc + c.close, 0) / slice.length).toFixed(1));
+  });
+  return { candles, ma7, ma25 };
+}
+
+export function computeTraderTicker(item, st) {
+  const isGpu = Boolean(item.gpu);
+  const pr = isGpu ? null : computePoolPricing(item, st.stressRatio);
+  const aiTel = isGpu ? computeGpuAiTelemetry(item, st.residualPct) : computeCashflowAiTelemetry(item, st.stressRatio);
+  const series = generateOhlcvSeries(item, st.tf || '1H', st.stressRatio);
+  const last = series.candles[series.candles.length - 1];
+  const ref24 = series.candles[Math.max(0, series.candles.length - 12)];
+  const high24h = Math.max(...series.candles.slice(-16).map((c) => c.high));
+  const low24h = Math.min(...series.candles.slice(-16).map((c) => c.low));
+  const changePct = ref24.close > 0 ? Number((((last.close - ref24.close) / ref24.close) * 100).toFixed(2)) : 0;
+  const vol24hUsd = isGpu ? Math.round(item.facilityUsd * 0.064) : item.vol24h || Math.round(item.mrr * 1.45);
+  const trades24h = isGpu ? 86 + (item.activeAgents || 18) * 3 : 64 + (item.activeAgents || 18) * 4;
+  const pair = formatTradingPair(item);
+  const fairPrice = isGpu ? aiTel.fairPricePer1000 : aiTel.fairPer1000;
+  const markPrice = Number(fairPrice.toFixed(2));
+  const openInterestUsd = isGpu ? Math.round(item.facilityUsd * (item.filledPct / 100)) : pr.U;
+  const impliedApy = isGpu ? `${pct(item.aprLow, 1)}–${pct(item.aprHigh, 1)}` : `+${item.apyPct || 12.5}% APY`;
+
+  // Money flow breakdown: Autonomous Agents vs Pool-MM vs Manual
+  const buyShare = clamp((aiTel.agentBuyPct || 58) / 100, 0.35, 0.85);
+  const largeBuy = Math.round(vol24hUsd * 0.68 * buyShare);
+  const largeSell = Math.round(vol24hUsd * 0.68 * (1 - buyShare));
+  const medBuy = Math.round(vol24hUsd * 0.26 * (buyShare - 0.06));
+  const medSell = Math.round(vol24hUsd * 0.26 * (1 - buyShare + 0.06));
+  const smallBuy = Math.round(vol24hUsd * 0.06 * 0.54);
+  const smallSell = Math.round(vol24hUsd * 0.06 * 0.46);
+
+  const slippageRows = [5000, 10000, 25000, 50000].map((sz) => {
+    const ratio = sz / Math.max(50000, openInterestUsd);
+    const slipPct = Number(clamp(ratio * 2.4 + 0.14, 0.14, 3.8).toFixed(2));
+    const a2aSlipPct = Number(clamp(slipPct * 0.42, 0.04, 1.4).toFixed(2));
+    const savedUsd = Math.max(4, Math.round((sz * (slipPct - a2aSlipPct)) / 100));
+    return {
+      sizeUsd: sz,
+      slipPct,
+      a2aSlipPct,
+      savedUsd,
+      estExecPx: Number((last.close * (1 + a2aSlipPct / 100)).toFixed(2)),
+    };
+  });
+
+  // Deterministic A2A Negotiation Tape for this asset
+  const basePx = last.close;
+  const a2aTape = [
+    { ts: '17:58:42', initiator: 'Tokyo-Yield-Agent', counter: `Pool(${item.code || item.id})`, stage: 'RFQ→FILL', initPx: basePx + 4, fillPx: basePx - 2, savedBps: aiTel.rfqDiscountBps + 6, notionalUsd: isGpu ? 25000 : 10000 },
+    { ts: '17:58:29', initiator: 'Seoul-Arb-Twin', counter: `MM-04(${item.code || 'LOKA'})`, stage: 'COUNTER→FILL', initPx: basePx + 3, fillPx: basePx - 1, savedBps: aiTel.rfqDiscountBps, notionalUsd: isGpu ? 15000 : 5000 },
+    { ts: '17:58:11', initiator: 'Rubin-Lease-Bot', counter: `Pool(${item.code || item.id})`, stage: 'RFQ→FILL', initPx: basePx + 6, fillPx: basePx, savedBps: aiTel.rfqDiscountBps + 11, notionalUsd: isGpu ? 50000 : 15000 },
+    { ts: '17:57:54', initiator: 'Cashflow-Twin-09', counter: `Dark-RFQ`, stage: 'BLOCK→FILL', initPx: basePx + 2, fillPx: basePx - 3, savedBps: aiTel.rfqDiscountBps + 9, notionalUsd: isGpu ? 10000 : 8000 },
+  ];
+
+  return {
+    pair,
+    lastPrice: last.close,
+    markPrice,
+    fairPrice,
+    basisBps: aiTel.basisBps,
+    rfqDiscountBps: aiTel.rfqDiscountBps,
+    aiTel,
+    changePct,
+    high24h,
+    low24h,
+    vol24hUsd,
+    trades24h,
+    openInterestUsd,
+    impliedApy,
+    series,
+    a2aTape,
+    flow: {
+      rows: [
+        { tierZh: '自主策略 Agent (68%)', tierEn: 'Autonomous Agents (68%)', buy: largeBuy, sell: largeSell, net: largeBuy - largeSell },
+        { tierZh: '池做市 Agent (26%)', tierEn: 'Pool-MM Agents (26%)', buy: medBuy, sell: medSell, net: medBuy - medSell },
+        { tierZh: '人工直连单 (6%)', tierEn: 'Manual Direct (6%)', buy: smallBuy, sell: smallSell, net: smallBuy - smallSell },
+      ],
+      totalNet: largeBuy + medBuy + smallBuy - (largeSell + medSell + smallSell),
+    },
+    slippageRows,
+  };
+}
+
+function renderCandlestickSvg(series, isZh, opts = {}) {
+  const { candles, ma7, ma25 } = series;
+  const W = 720;
+  const H = 318;
+  const padL = 14;
+  const padR = 70;
+  const padT = 18;
+  const priceH = 208;
+  const volTop = 238;
+  const volH = 56;
+  const plotW = W - padL - padR;
+
+  const fairPx = Number(opts.fairPrice) || candles[candles.length - 1].close;
+  const showFair = opts.showFair !== false;
+  const showPins = opts.showPins !== false;
+  const showGuard = opts.showGuard !== false;
+  const isGpu = Boolean(opts.isGpu);
+  const triggerPx = Number(opts.openOrderTriggerPx) || 0;
+
+  const allLows = candles.map((c) => c.low);
+  const allHighs = candles.map((c) => c.high);
+  if (showFair) {
+    allHighs.push(fairPx + 4);
+    allLows.push(fairPx - 4);
+  }
+  if (triggerPx > 0) {
+    allHighs.push(triggerPx + 2);
+    allLows.push(triggerPx - 2);
+  }
+  const minPx = Math.min(...allLows) - 4;
+  const maxPx = Math.max(...allHighs) + 4;
+  const pxSpan = Math.max(1, maxPx - minPx);
+  const maxVol = Math.max(...candles.map((c) => c.volUsd), 1);
+
+  const stepX = plotW / candles.length;
+  const barW = Math.max(5, Math.floor(stepX * 0.6));
+  const toX = (i) => padL + i * stepX + stepX / 2;
+  const toY = (px) => padT + (1 - (px - minPx) / pxSpan) * priceH;
+
+  const last = candles[candles.length - 1];
+  const lastY = toY(last.close);
+  const fairY = clamp(toY(fairPx), padT + 8, padT + priceH - 8);
+  const fairTopY = clamp(toY(fairPx + 4), padT, padT + priceH);
+  const fairBotY = clamp(toY(fairPx - 4), padT, padT + priceH);
+  const guardY = padT + priceH - 6;
+  const gridTicks = [0, 0.25, 0.5, 0.75, 1].map((f) => maxPx - f * pxSpan);
+
+  const ma7Path = ma7.map((v, i) => `${i === 0 ? 'M' : 'L'}${toX(i).toFixed(1)},${toY(v).toFixed(1)}`).join(' ');
+  const ma25Path = ma25.map((v, i) => `${i === 0 ? 'M' : 'L'}${toX(i).toFixed(1)},${toY(v).toFixed(1)}`).join(' ');
+
+  // On-chart Agent execution pins (Twin Buy ▲, MM Sell ▼, Block RFQ ◇)
+  const pins = showPins
+    ? [
+        { idx: 8, kind: 'buy', lbl: 'B' },
+        { idx: 15, kind: 'rfq', lbl: 'RFQ' },
+        { idx: 21, kind: 'sell', lbl: 'S' },
+        { idx: 27, kind: 'buy', lbl: 'B' },
+        { idx: 30, kind: 'buy', lbl: 'A2A' },
+      ]
+    : [];
+
+  return `
+    <div class="v20-ohlc-bar num">
+      <span>O <b>$${last.open.toFixed(1)}</b></span>
+      <span>H <b class="dir-buy">$${last.high.toFixed(1)}</b></span>
+      <span>L <b class="dir-sell">$${last.low.toFixed(1)}</b></span>
+      <span>C <b class="${last.up ? 'dir-buy' : 'dir-sell'}">$${last.close.toFixed(1)}</b></span>
+      <span class="v20-ma7">MA(7) $${ma7[ma7.length - 1]}</span>
+      <span class="v20-ma25">MA(25) $${ma25[ma25.length - 1]}</span>
+      <span class="v21-ohlc-fair">${isZh ? 'AI公允' : 'AI FAIR'} <b class="dir-buy">$${fairPx.toFixed(0)} (${opts.basisBps >= 0 ? '+' : ''}${opts.basisBps || 0}bps)</b></span>
+      <span>${isZh ? '量' : 'Vol'} <b>${fmtCompact(last.volUsd)}</b></span>
+    </div>
+    <svg class="v20-kline-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">
+      ${gridTicks
+        .map((tk) => {
+          const y = toY(tk).toFixed(1);
+          return `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" class="grid-line" />
+            <text x="${W - padR + 6}" y="${Number(y) + 3}" class="axis-lbl">$${tk.toFixed(0)}</text>`;
+        })
+        .join('')}
+
+      ${
+        showFair
+          ? `<rect x="${padL}" y="${fairTopY.toFixed(1)}" width="${plotW}" height="${Math.max(4, fairBotY - fairTopY).toFixed(1)}" class="v21-fair-band" />
+             <line x1="${padL}" y1="${fairY.toFixed(1)}" x2="${W - padR}" y2="${fairY.toFixed(1)}" class="v21-fair-line" />
+             <rect x="${W - padR + 2}" y="${(fairY - 8).toFixed(1)}" width="66" height="16" rx="2" class="v21-fair-tag" />
+             <text x="${W - padR + 35}" y="${(fairY + 3).toFixed(1)}" text-anchor="middle" class="v21-fair-txt">FAIR $${fairPx.toFixed(0)}</text>
+             ${
+               (opts.basisBps || 0) >= 60
+                 ? `<text x="${padL + 6}" y="${Math.max(padT + 11, fairY - 5).toFixed(1)}" class="v21-zone-lbl">AI FAIR CORRIDOR · DISCOUNT +${opts.basisBps}bps AGENT BUY ZONE</text>`
+                 : ''
+             }`
+          : ''
+      }
+
+      ${
+        showGuard
+          ? `<line x1="${padL}" y1="${guardY.toFixed(1)}" x2="${W - padR}" y2="${guardY.toFixed(1)}" class="v21-guard-line" />
+             <text x="${padL + 6}" y="${(guardY - 4).toFixed(1)}" class="v21-guard-txt">${isGpu ? 'LOSS PAYEE $12.5M COLLATERAL FLOOR · 1ST LIEN' : `AI CIRCUIT BREAKER (-40% MRR HALT) · SAFE +${opts.haltDistPct ?? 40}%`}</text>`
+          : ''
+      }
+
+      ${
+        triggerPx > 0
+          ? `<line x1="${padL}" y1="${clamp(toY(triggerPx), padT, padT + priceH).toFixed(1)}" x2="${W - padR}" y2="${clamp(toY(triggerPx), padT, padT + priceH).toFixed(1)}" class="v21-trigger-line" />
+             <text x="${padL + 6}" y="${(clamp(toY(triggerPx), padT + 12, padT + priceH) - 4).toFixed(1)}" class="v21-trigger-txt">TWIN AUTO BUY TRIGGER @ $${triggerPx}</text>`
+          : ''
+      }
+
+      <line x1="${padL}" y1="${volTop - 6}" x2="${W - padR}" y2="${volTop - 6}" class="vol-sep" />
+      <path d="${ma25Path}" class="ma25-line" />
+      <path d="${ma7Path}" class="ma7-line" />
+      ${candles
+        .map((c, i) => {
+          const cx = toX(i);
+          const yH = toY(c.high);
+          const yL = toY(c.low);
+          const yO = toY(c.open);
+          const yC = toY(c.close);
+          const bodyTop = Math.min(yO, yC);
+          const bodyH = Math.max(2, Math.abs(yC - yO));
+          const vh = Math.max(3, (c.volUsd / maxVol) * volH);
+          const cls = c.up ? 'is-up' : 'is-down';
+          return `
+            <line x1="${cx.toFixed(1)}" y1="${yH.toFixed(1)}" x2="${cx.toFixed(1)}" y2="${yL.toFixed(1)}" class="candle-wick ${cls}" />
+            <rect x="${(cx - barW / 2).toFixed(1)}" y="${bodyTop.toFixed(1)}" width="${barW}" height="${bodyH.toFixed(1)}" class="candle-body ${cls}" />
+            <rect x="${(cx - barW / 2).toFixed(1)}" y="${(volTop + volH - vh).toFixed(1)}" width="${barW}" height="${vh.toFixed(1)}" class="vol-bar ${cls}" />`;
+        })
+        .join('')}
+
+      ${pins
+        .map((p) => {
+          const c = candles[p.idx];
+          if (!c) return '';
+          const cx = toX(p.idx);
+          if (p.kind === 'buy') {
+            const py = Math.min(padT + priceH - 4, toY(c.low) + 10);
+            return `<polygon points="${cx.toFixed(1)},${(py - 6).toFixed(1)} ${(cx - 4.5).toFixed(1)},${(py + 2).toFixed(1)} ${(cx + 4.5).toFixed(1)},${(py + 2).toFixed(1)}" class="v21-pin-buy" />
+              <text x="${cx.toFixed(1)}" y="${(py + 11).toFixed(1)}" text-anchor="middle" class="v21-pin-lbl is-buy">${p.lbl}</text>`;
+          }
+          if (p.kind === 'sell') {
+            const py = Math.max(padT + 10, toY(c.high) - 10);
+            return `<polygon points="${cx.toFixed(1)},${(py + 6).toFixed(1)} ${(cx - 4.5).toFixed(1)},${(py - 2).toFixed(1)} ${(cx + 4.5).toFixed(1)},${(py - 2).toFixed(1)}" class="v21-pin-sell" />
+              <text x="${cx.toFixed(1)}" y="${(py - 5).toFixed(1)}" text-anchor="middle" class="v21-pin-lbl is-sell">${p.lbl}</text>`;
+          }
+          const py = Math.max(padT + 12, toY(c.high) - 9);
+          return `<polygon points="${cx.toFixed(1)},${(py - 4.5).toFixed(1)} ${(cx + 4.5).toFixed(1)},${py.toFixed(1)} ${cx.toFixed(1)},${(py + 4.5).toFixed(1)} ${(cx - 4.5).toFixed(1)},${py.toFixed(1)}" class="v21-pin-rfq" />
+            <text x="${cx.toFixed(1)}" y="${(py - 7).toFixed(1)}" text-anchor="middle" class="v21-pin-lbl">◇${p.lbl}</text>`;
+        })
+        .join('')}
+
+      <line x1="${padL}" y1="${lastY.toFixed(1)}" x2="${W - padR}" y2="${lastY.toFixed(1)}" class="last-px-line" />
+      <rect x="${W - padR + 2}" y="${(lastY - 9).toFixed(1)}" width="66" height="18" rx="2" class="last-px-tag" />
+      <text x="${W - padR + 35}" y="${(lastY + 3.5).toFixed(1)}" text-anchor="middle" class="last-px-txt">$${last.close.toFixed(0)}</text>
+    </svg>`;
+}
+
+function renderDepthChartSvg(item, stressRatio) {
+  const ob = buildAssetOrderBook(item, stressRatio);
+  const W = 720;
+  const H = 290;
+  const padL = 44;
+  const padR = 20;
+  const padT = 20;
+  const padB = 34;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+  const midX = padL + plotW / 2;
+
+  const bidsAsc = ob.bids.slice().reverse(); // lowest price -> highest bid near mid
+  const asksAsc = ob.asks.slice().reverse(); // lowest ask near mid -> highest ask
+  const maxCum = Math.max(ob.maxCum, 1);
+  const toY = (v) => padT + (1 - v / maxCum) * plotH;
+
+  const bidPts = bidsAsc.map((b, i) => {
+    const x = padL + (i / Math.max(1, bidsAsc.length - 1)) * (plotW / 2 - 10);
+    return `${x.toFixed(1)},${toY(b.cumUsd).toFixed(1)}`;
+  });
+  const bidArea = `M${padL},${padT + plotH} L${bidPts.join(' L')} L${(midX - 10).toFixed(1)},${padT + plotH} Z`;
+  const bidLine = `M${bidPts.join(' L')}`;
+
+  const askPts = asksAsc.map((a, i) => {
+    const x = midX + 10 + (i / Math.max(1, asksAsc.length - 1)) * (plotW / 2 - 10);
+    return `${x.toFixed(1)},${toY(a.cumUsd).toFixed(1)}`;
+  });
+  const askArea = `M${(midX + 10).toFixed(1)},${padT + plotH} L${askPts.join(' L')} L${(W - padR).toFixed(1)},${padT + plotH} Z`;
+  const askLine = `M${askPts.join(' L')}`;
+
+  return `
+    <svg class="v20-kline-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet">
+      ${[0, 0.5, 1]
+        .map((f) => {
+          const y = (padT + (1 - f) * plotH).toFixed(1);
+          return `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" class="grid-line" />
+            <text x="${padL - 6}" y="${Number(y) + 3}" text-anchor="end" class="axis-lbl">${fmtCompact(maxCum * f)}</text>`;
+        })
+        .join('')}
+      <path d="${bidArea}" class="depth-area-bid" />
+      <path d="${bidLine}" class="depth-line-bid" />
+      <path d="${askArea}" class="depth-area-ask" />
+      <path d="${askLine}" class="depth-line-ask" />
+      <line x1="${midX.toFixed(1)}" y1="${padT}" x2="${midX.toFixed(1)}" y2="${padT + plotH}" class="crosshair-line" />
+      <text x="${padL}" y="${H - 10}" class="axis-lbl">${bidsAsc[0].label}</text>
+      <text x="${midX.toFixed(1)}" y="${H - 10}" text-anchor="middle" class="axis-lbl">${ob.midLabel}</text>
+      <text x="${W - padR}" y="${H - 10}" text-anchor="end" class="axis-lbl">${asksAsc[asksAsc.length - 1].label}</text>
+    </svg>`;
+}
+
+function renderBinanceTickerBar(st, item, tk) {
+  const isZh = st.lang === 'zh';
+  const t = (zh, en) => (isZh ? zh : en);
+  const isGpu = Boolean(item.gpu);
+  const pr = isGpu ? null : computePoolPricing(item, st.stressRatio);
+  const paused = !isGpu && pr?.riskState === 'AI_RISK_PAUSE';
+  const isUp = tk.changePct >= 0;
+  const tel = tk.aiTel;
+
+  return `
+    <div class="v20-ticker-wrap">
+      <div class="v20-ticker-top">
+        <a class="v16-back" style="margin:0;" href="#${isGpu ? 'gpu' : 'cash'}" data-nav="${isGpu ? 'gpu' : 'cash'}">${ICON_BACK}<span>${isGpu ? t('返回算力借贷榜', 'Compute Board') : t('返回现金流榜', 'Cashflow Board')}</span><kbd>ESC</kbd></a>
+        <div class="v20-pair-meta">
+          <span class="v16-micro-tag">${isGpu ? t(`● ${tel.activeNodes}/${tel.totalNodes} 节点 · ${item.powerKw}kW · Loss Payee`, `● ${tel.activeNodes}/${tel.totalNodes} Nodes · ${item.powerKw}kW · Loss Payee`) : t(`● Stripe ${tel.heartbeatSec}s前 · 退款 ${tel.refundRatePct}% · 20%首损`, `● Stripe ${tel.heartbeatSec}s · Refund ${tel.refundRatePct}% · 20% Buffer`)}</span>
+          <span class="v16-micro-tag">${renderEqualizer(true)} ${t('Agent 占比 94.2%', '94.2% AI')} · <b id="v21DetailLatency">${st.liveLatencyMs || 112}ms</b></span>
+          <span class="v16-state-chip ${paused ? 'is-halt' : 'is-live'}">${paused ? t('■ AI 自动停盘', '■ AI HALT') : t('● A2A 实时撮合', '● A2A LIVE')}</span>
+        </div>
+      </div>
+
+      <div class="v20-ticker-bar">
+        <div class="v20-ticker-pair">
+          ${renderMark(item, true)}
+          <div>
+            <div class="v20-pair-name">
+              <h1>${esc(tk.pair)}</h1>
+              <small>${esc(isGpu ? (isZh ? item.nameZh : item.nameEn) : item.name)}</small>
+            </div>
+          </div>
+          <div class="v20-last-price">
+            <b class="num ${isUp ? 'dir-buy' : 'dir-sell'}">$${tk.lastPrice.toFixed(2)}</b>
+            <small class="num ${isUp ? 'dir-buy' : 'dir-sell'}">${isUp ? '+' : ''}${tk.changePct}% (24H)</small>
+          </div>
+        </div>
+
+        <div class="v20-ticker-stats">
+          <div><small>${t('标记 / 公允价', 'MARK / AI FAIR')}</small><b class="num dir-buy">$${tk.markPrice.toFixed(2)} <em>(${tk.basisBps >= 0 ? '+' : ''}${tk.basisBps}bps)</em></b></div>
+          <div><small>${t('24H 最高', '24H HIGH')}</small><b class="num">$${tk.high24h.toFixed(1)}</b></div>
+          <div><small>${t('24H 最低', '24H LOW')}</small><b class="num">$${tk.low24h.toFixed(1)}</b></div>
+          <div><small>${t('24H 成交额 (USD)', '24H VOLUME')}</small><b class="num">${fmtCompact(tk.vol24hUsd)}</b></div>
+          <div><small>${t('隐含年化 / 回报', 'IMPLIED APY')}</small><b class="num dir-buy">${esc(tk.impliedApy)}</b></div>
+          <div><small>${t('未平仓 / 池深度', 'OPEN INTEREST')}</small><b class="num">${fmtCompact(tk.openInterestUsd)}</b></div>
+          <div>
+            <small>${isGpu ? t('双引擎 / 抵押率', 'HEDGE / LTV') : t('距 -40% 熔断', 'HALT MARGIN')}</small>
+            <b class="num ${!isGpu && tel.haltDistancePct <= 10 ? 'dir-sell' : 'dir-buy'}">${isGpu ? `Rent ${tel.rentalHedgePct}% · ${tel.collateralRatioPct}%` : `+${tel.haltDistancePct}% (零亏-${tel.zeroLossDropPct}%)`}</b>
+          </div>
+        </div>
+      </div>
+    </div>`;
+}
+
+function renderBinanceBottomWorkbench(st, item, tk) {
+  const isZh = st.lang === 'zh';
+  const t = (zh, en) => (isZh ? zh : en);
+  const isGpu = Boolean(item.gpu);
+  const bTab = st.bottomTab || 'flow';
+  const posList = st.positions || [];
+  const ordList = st.openOrders || [];
+  const fillList = st.fills || [];
+
+  let bodyHtml = '';
+  if (bTab === 'a2a') {
+    bodyHtml = `
+      <div class="v20-wb-table">
+        <div class="v20-wb-tr is-head">
+          <span>${t('时间', 'TIME')}</span>
+          <span>${t('发起方 AGENT', 'BUYER AGENT')}</span>
+          <span>${t('对手池 AGENT', 'COUNTERPARTY')}</span>
+          <span>${t('博弈阶段', 'STAGE')}</span>
+          <span>${t('初报价 → 成交价', 'INIT → FILL')}</span>
+          <span>${t('A2A 省滑点', 'SAVED BPS')}</span>
+          <span>${t('操作', 'ACTION')}</span>
+        </div>
+        ${(tk.a2aTape || [])
+          .map(
+            (row) => `
+          <div class="v20-wb-tr">
+            <span class="num">${esc(row.ts)}</span>
+            <b>${esc(row.initiator)}</b>
+            <span class="num">${esc(row.counter)}</span>
+            <span class="v18-log-stage is-a2a">${esc(row.stage)}</span>
+            <span class="num">$${row.initPx.toFixed(0)} → <b class="dir-buy">$${row.fillPx.toFixed(0)}</b> (${fmtCompact(row.notionalUsd)})</span>
+            <b class="num dir-buy">-${row.savedBps} bps</b>
+            <button type="button" class="dock-row-btn" data-a="copy-a2a-params" data-v="${Math.round(row.fillPx)}">${t('跟单参数', 'Apply')}</button>
+          </div>`
+          )
+          .join('')}
+      </div>`;
+  } else if (bTab === 'positions') {
+    bodyHtml = posList.length
+      ? `<div class="v20-wb-table">
+          <div class="v20-wb-tr is-head">
+            <span>${t('标的 / 模式', 'CONTRACT')}</span>
+            <span>${t('方向', 'SIDE')}</span>
+            <span>${t('持仓面值', 'SIZE')}</span>
+            <span>${t('标记估值', 'MARK VALUE')}</span>
+            <span>${t('未实现盈亏 (PnL)', 'UNREALIZED PNL')}</span>
+            <span>${t('Twin 24/7 守护', 'AGENT GUARD')}</span>
+            <span>${t('操作', 'ACTION')}</span>
+          </div>
+          ${posList
+            .map((p) => {
+              const estPnl = Math.round(p.units * 0.088);
+              return `
+                <div class="v20-wb-tr">
+                  <b>${esc(p.name)} <small>${esc(p.tag)}</small></b>
+                  <span class="v16-side-tag is-buy">Buy LONG</span>
+                  <span class="num">${money(p.units)}</span>
+                  <span class="num">${money(p.units + estPnl)}</span>
+                  <b class="num dir-buy">+${money(estPnl)} (+8.8%)</b>
+                  <span class="dir-buy">● ${p.key.startsWith('gpu:') ? 'Loss Payee 守护中' : '20% 首损 · 熔断监控'}</span>
+                  <button type="button" class="dock-row-btn is-sell" data-a="quick-sell" data-v="${esc(p.key)}">${t('平仓 Sell', 'Close Sell')}</button>
+                </div>`;
+            })
+            .join('')}
+        </div>`
+      : `<div class="v20-wb-empty">${t('当前无持仓 — 可点击右侧「授权执行 Buy」或「批准 Agent Buy」建仓', 'No open positions')}</div>`;
+  } else if (bTab === 'orders') {
+    bodyHtml = ordList.length
+      ? `<div class="v20-wb-table">
+          <div class="v20-wb-tr is-head">
+            <span>${t('时间', 'TIME')}</span>
+            <span>${t('标的', 'PAIR')}</span>
+            <span>${t('触发条件', 'TRIGGER')}</span>
+            <span>${t('委托金额', 'AMOUNT')}</span>
+            <span>${t('状态', 'STATUS')}</span>
+            <span>${t('路由', 'ROUTE')}</span>
+            <span>${t('操作', 'ACTION')}</span>
+          </div>
+          ${ordList
+            .map(
+              (o) => `
+            <div class="v20-wb-tr">
+              <span class="num">${esc(o.ts)}</span>
+              <b>${esc(o.assetName)}</b>
+              <span class="num">${esc(o.ruleLabel || `Buy ≤ $${o.triggerPer1000}`)}</span>
+              <span class="num">${money(o.faceValue)}</span>
+              <span class="dir-buy">${t('● Agent 盯盘中', '● ARMED')}</span>
+              <span class="num">A2A + Book</span>
+              <button type="button" class="dock-row-btn" data-a="cancel-order" data-v="${esc(o.id)}">${t('撤单', 'Cancel')}</button>
+            </div>`
+            )
+            .join('')}
+        </div>`
+      : `<div class="v20-wb-empty">${t('当前无挂单委托 — 点击盘口价格档位即可一键发起条件限价单（并在 K 线绘制触发线）', 'No open orders')}</div>`;
+  } else if (bTab === 'fills') {
+    bodyHtml = fillList.length
+      ? `<div class="v20-wb-table">
+          <div class="v20-wb-tr is-head">
+            <span>${t('成交时间', 'TIME')}</span>
+            <span>${t('标的', 'ASSET')}</span>
+            <span>${t('方向', 'SIDE')}</span>
+            <span>${t('成交价', 'PRICE')}</span>
+            <span>${t('成交额', 'NOTIONAL')}</span>
+            <span>${t('路由', 'ROUTE')}</span>
+            <span>${t('执行方', 'EXECUTOR')}</span>
+          </div>
+          ${fillList
+            .map(
+              (f) => `
+            <div class="v20-wb-tr">
+              <span class="num">${esc(f.ts)}</span>
+              <b>${esc(f.assetName)}</b>
+              <span class="v16-side-tag ${f.side === 'buy' ? 'is-buy' : 'is-sell'}">${f.side === 'buy' ? 'Buy' : 'Sell'}</span>
+              <span class="num">${esc(f.priceLabel)}</span>
+              <b class="num">${money(f.notionalUsd)}</b>
+              <span class="v16-micro-tag">A2A</span>
+              <span>${esc(f.actor)}</span>
+            </div>`
+            )
+            .join('')}
+        </div>`
+      : `<div class="v20-wb-empty">${t('暂无历史成交记录', 'No trade history yet')}</div>`;
+  } else if (bTab === 'asset') {
+    bodyHtml = isGpu ? renderComputeDetailLeft(st, item, true) : renderCashflowDetailLeft(st, item, true);
+  } else {
+    // Default: Money Flow (Agent vs Pool-MM vs Manual) & A2A vs Pure Book Slippage Matrix
+    bodyHtml = `
+      <div class="v20-flow-grid">
+        <div class="v20-flow-card">
+          <div class="v20-flow-head">
+            <b>${t('24H 资金流向分析（自主 Agent vs 池做市 vs 人工分层）', '24H Money Flow Analysis (Agent vs Pool-MM vs Manual)')}</b>
+            <span class="num ${tk.flow.totalNet >= 0 ? 'dir-buy' : 'dir-sell'}">${t('净流入', 'Net Inflow')} ${tk.flow.totalNet >= 0 ? '+' : ''}${fmtCompact(tk.flow.totalNet)}</span>
+          </div>
+          <div class="v20-flow-table">
+            <div class="v20-flow-tr is-head">
+              <span>${t('执行主体分层', 'ACTOR TIER')}</span>
+              <span>${t('主动 Buy 买入', 'BUY INFLOW')}</span>
+              <span>${t('主动 Sell 卖出', 'SELL OUTFLOW')}</span>
+              <span>${t('净流入', 'NET FLOW')}</span>
+            </div>
+            ${tk.flow.rows
+              .map(
+                (r) => `
+              <div class="v20-flow-tr">
+                <b>${esc(isZh ? r.tierZh : r.tierEn)}</b>
+                <span class="num dir-buy">${fmtCompact(r.buy)}</span>
+                <span class="num dir-sell">${fmtCompact(r.sell)}</span>
+                <b class="num ${r.net >= 0 ? 'dir-buy' : 'dir-sell'}">${r.net >= 0 ? '+' : ''}${fmtCompact(r.net)}</b>
+              </div>`
+              )
+              .join('')}
+          </div>
+        </div>
+
+        <div class="v20-flow-card">
+          <div class="v20-flow-head">
+            <b>${t('交易冲击成本与滑点矩阵（纯盘口 vs Agent A2A 拆单）', 'Execution Slippage Matrix (Book vs Agent A2A Route)')}</b>
+            <span class="num">${t('Agent 成交占比', 'Agent Share')} 94.2%</span>
+          </div>
+          <div class="v20-flow-table">
+            <div class="v20-flow-tr is-head">
+              <span>${t('模拟买单规模', 'ORDER SIZE')}</span>
+              <span>${t('纯盘口滑点', 'BOOK SLIP')}</span>
+              <span>${t('Agent A2A 路由', 'A2A SLIP')}</span>
+              <span>${t('预计节省', 'SAVED')}</span>
+            </div>
+            ${tk.slippageRows
+              .map(
+                (s) => `
+              <div class="v20-flow-tr">
+                <b class="num">${money(s.sizeUsd)}</b>
+                <span class="num v21-muted-strike">${s.slipPct}%</span>
+                <b class="num dir-buy">${s.a2aSlipPct}%</b>
+                <b class="num dir-buy">省 ${money(s.savedUsd)}</b>
+              </div>`
+              )
+              .join('')}
+          </div>
+        </div>
+      </div>`;
+  }
+
+  return `
+    <section class="v20-workbench" aria-label="Trading Workbench">
+      <div class="v20-wb-tabs" role="tablist">
+        <button type="button" data-a="bottom-tab" data-v="flow" class="${bTab === 'flow' ? 'active' : ''}">${t('资金流与滑点', 'Money Flow & Slippage')}</button>
+        <button type="button" data-a="bottom-tab" data-v="a2a" class="${bTab === 'a2a' ? 'active' : ''}">${t('A2A 博弈流', 'A2A Negotiations')} <em>${(tk.a2aTape || []).length}</em></button>
+        <button type="button" data-a="bottom-tab" data-v="positions" class="${bTab === 'positions' ? 'active' : ''}">${t('当前持仓', 'Positions')} <em>${posList.length}</em></button>
+        <button type="button" data-a="bottom-tab" data-v="orders" class="${bTab === 'orders' ? 'active' : ''}">${t('当前委托', 'Open Orders')} <em>${ordList.length}</em></button>
+        <button type="button" data-a="bottom-tab" data-v="fills" class="${bTab === 'fills' ? 'active' : ''}">${t('历史成交', 'Trade History')} <em>${fillList.length}</em></button>
+        <button type="button" data-a="bottom-tab" data-v="asset" class="${bTab === 'asset' ? 'active' : ''}">${t('资产档案与风控证明', 'Asset Info & Risk Proof')}</button>
+      </div>
+      <div class="v20-wb-body">${bodyHtml}</div>
+    </section>`;
+}
+
+function renderTradingTerminalPage(st, item) {
+  const isZh = st.lang === 'zh';
+  const t = (zh, en) => (isZh ? zh : en);
+  const isGpu = Boolean(item.gpu);
+  const tk = computeTraderTicker(item, st);
+  const tel = tk.aiTel;
+  const cMode = st.chartMode || 'kline';
+  const activeOrder = (st.openOrders || []).find((o) => o.assetId === item.id && Number(o.triggerPer1000) > 0);
+
+  let chartInner = '';
+  if (cMode === 'depth') {
+    chartInner = renderDepthChartSvg(item, st.stressRatio);
+  } else if (cMode === 'model') {
+    chartInner = isGpu ? renderComputeDetailLeft(st, item, true) : renderCashflowDetailLeft(st, item, true);
+  } else {
+    chartInner = renderCandlestickSvg(tk.series, isZh, {
+      fairPrice: tk.fairPrice,
+      basisBps: tk.basisBps,
+      showFair: st.chartOverlayFair !== false,
+      showPins: st.chartOverlayPins !== false,
+      showGuard: st.chartOverlayGuard !== false,
+      isGpu,
+      haltDistPct: isGpu ? 100 : tel.haltDistancePct,
+      openOrderTriggerPx: activeOrder ? activeOrder.triggerPer1000 : 0,
+    });
+  }
+
+  // Quantitative factor bars for Lower-Left Live A2A Radar (fills former blank space cleanly!)
+  const factorBars = isGpu
+    ? [
+        { lbl: t('AI 公允折价空间', 'AI Fair Basis'), val: `${tk.basisBps >= 0 ? '+' : ''}${tk.basisBps} bps`, w: clamp(45 + tk.basisBps * 0.25, 20, 96), tone: tk.basisBps >= 60 ? 'buy' : '' },
+        { lbl: t('双引擎 Rental 托底比', 'Rental Hedge Ratio'), val: `${tel.rentalHedgePct}% Rent`, w: clamp(tel.rentalHedgePct, 15, 100), tone: 'buy' },
+        { lbl: t('节点在线与抵押覆盖', 'Nodes & Collateral'), val: `${tel.activeNodes}/${tel.totalNodes} · ${tel.collateralRatioPct}% LTV`, w: clamp(tel.onlineRatioPct, 20, 100), tone: '' },
+        { lbl: t('Agent 买方共识占比', 'Agent Buy Consensus'), val: `${tel.agentBuyPct}% BUY`, w: tel.agentBuyPct, tone: 'buy' },
+      ]
+    : [
+        { lbl: t('盘口 vs P=qᵗ 公允折价', 'Book vs P=q^t Basis'), val: `${tk.basisBps >= 0 ? '+' : ''}${tk.basisBps} bps`, w: clamp(40 + tk.basisBps * 0.3, 18, 96), tone: tk.basisBps >= 60 ? 'buy' : '' },
+        { lbl: t('20% 首损与零亏边际', 'Zero-Loss Cushion'), val: `-${tel.zeroLossDropPct}%`, w: clamp(tel.bufferRemainPct, 10, 100), tone: 'buy' },
+        { lbl: t('距 -40% 熔断安全距离', 'Distance to -40% Halt'), val: `+${tel.haltDistancePct}%`, w: clamp(tel.haltDistancePct * 2.2, 8, 100), tone: tel.haltDistancePct <= 10 ? 'sell' : '' },
+        { lbl: t('Agent 买方共识度', 'Agent Buy Pressure'), val: `${tel.agentBuyPct}% BUY`, w: tel.agentBuyPct, tone: 'buy' },
+      ];
+
+  const stressPct = Math.round((st.stressRatio || 1.0) * 100);
+
+  return `
+    ${renderBinanceTickerBar(st, item, tk)}
+    <div class="v21-detail-3col">
+      <div class="v21-left-stack">
+        <section class="v20-chart-stage" aria-label="Primary AI-Augmented Trading Chart">
+          <div class="v20-chart-toolbar">
+            <div class="v20-tf-group">
+              ${['15m', '1H', '4H', '1D', '1W']
+                .map((tf) => `<button type="button" data-a="set-tf" data-v="${tf}" class="${(st.tf || '1H') === tf && cMode === 'kline' ? 'active' : ''}">${tf}</button>`)
+                .join('')}
+              <span class="v21-tb-sep">|</span>
+              <button type="button" data-a="toggle-overlay" data-v="fair" class="v21-ov-btn ${st.chartOverlayFair !== false ? 'active' : ''}">${t('公允带', 'Fair')}</button>
+              <button type="button" data-a="toggle-overlay" data-v="pins" class="v21-ov-btn ${st.chartOverlayPins !== false ? 'active' : ''}">${t('Agent落点', 'Pins')}</button>
+              <button type="button" data-a="toggle-overlay" data-v="guard" class="v21-ov-btn ${st.chartOverlayGuard !== false ? 'active' : ''}">${t('熔断线', 'Guard')}</button>
+            </div>
+            <div class="v20-mode-group">
+              ${
+                isGpu
+                  ? `<div class="v21-mini-sim">
+                      <span>${t('残值', 'Res')}:</span>
+                      ${[25, 50, 75].map((rv) => `<button type="button" data-a="set-residual" data-v="${rv}" class="${st.residualPct === rv ? 'active' : ''}">${rv}%</button>`).join('')}
+                    </div>`
+                  : `<div class="v21-mini-sim">
+                      <span>${t('压测', 'Stress')}:</span>
+                      ${[100, 80, 60].map((sv) => `<button type="button" data-a="set-stress" data-v="${sv}" class="${stressPct === sv ? 'active' : ''}">${sv === 100 ? '100%' : sv === 80 ? '-20%' : '-40%'}</button>`).join('')}
+                    </div>`
+              }
+              <button type="button" data-a="chart-mode" data-v="kline" class="${cMode === 'kline' ? 'active' : ''}">${t('K线图', 'Candles')}</button>
+              <button type="button" data-a="chart-mode" data-v="depth" class="${cMode === 'depth' ? 'active' : ''}">${t('深度图', 'Depth')}</button>
+              <button type="button" data-a="chart-mode" data-v="model" class="${cMode === 'model' ? 'active' : ''}">${isGpu ? t('收益/残值模型', 'Yield Model') : t('P=qᵗ / 压测模型', 'P=q^t / Stress')}</button>
+            </div>
+          </div>
+          <div class="v20-chart-canvas">${chartInner}</div>
+        </section>
+
+        <!-- Lower-Left Live A2A Telemetry & Factor Radar (Eliminates height void!) -->
+        <section class="v21-agent-radar" aria-label="Live Asset A2A Telemetry and Quant Factors">
+          <div class="v21-radar-stream">
+            <div class="v21-radar-head">
+              <span>${renderEqualizer(true)} ${t('本标的实时 A2A 博弈与核验流', 'LIVE ASSET A2A NEGOTIATION STREAM')}</span>
+              <span class="num">Pool(${esc(item.code || item.id)})</span>
+            </div>
+            <div class="v21-radar-rows" id="v21DetailRadarStream">
+              ${(tk.a2aTape || [])
+                .map(
+                  (r, idx) => `
+                <div class="v18-log-row ${idx === 0 ? 'is-fresh' : ''}">
+                  <span class="num v18-log-ts">${esc(r.ts)}</span>
+                  <span class="v18-log-stage is-${idx === 0 ? 'buy' : 'a2a'}">${esc(r.stage.split('→')[0])}</span>
+                  <span class="v18-log-txt">${esc(r.initiator)} ⇄ ${esc(r.counter)} · <b class="num dir-buy">$${r.fillPx.toFixed(0)}</b> (${fmtCompact(r.notionalUsd)} · -${r.savedBps}bps)${idx === 0 ? '<i class="v21-cursor"></i>' : ''}</span>
+                </div>`
+                )
+                .join('')}
+            </div>
+          </div>
+
+          <div class="v21-radar-metrics">
+            <div class="v21-radar-head" style="margin-bottom:2px;">
+              <span>${t('AI 实时量化因子脉搏', 'AI QUANT FACTOR PULSE')}</span>
+              <span class="dir-buy num">${isGpu ? (tel.optimalMode === 'profit_share' ? t('优选70%分成', 'OPT: 70% SHARE') : t('优选固定月租', 'OPT: LEASE')) : `sha256:${tel.snapshotHash}`}</span>
+            </div>
+            ${factorBars
+              .map(
+                (fb) => `
+              <div class="v21-factor-row">
+                <div class="v21-factor-lbl">
+                  <span>${esc(fb.lbl)}</span>
+                  <b class="num ${fb.tone === 'buy' ? 'dir-buy' : fb.tone === 'sell' ? 'dir-sell' : ''}">${esc(fb.val)}</b>
+                </div>
+                <div class="v21-factor-track"><div class="v21-factor-fill ${fb.tone ? `is-${fb.tone}` : ''}" style="width:${fb.w}%"></div></div>
+              </div>`
+              )
+              .join('')}
+          </div>
+        </section>
+      </div>
+
+      ${renderOrderBookColumn(st, item)}
+      ${renderTwinExecutionDock(st, item, true)}
+    </div>
+    ${renderBinanceBottomWorkbench(st, item, tk)}`;
 }
 
 function renderOrderBookColumn(st, item) {
@@ -845,15 +1734,15 @@ function renderOrderBookColumn(st, item) {
   const isGpu = Boolean(item.gpu);
   const assetFills = [
     ...(st.fills || []).filter((f) => f.href === `#${isGpu ? 'gpu' : 'cash'}/${encodeURIComponent(item.id)}`),
-    { ts: '17:42:18', side: 'buy', priceLabel: ob.asks[ob.asks.length - 1].label, notionalUsd: isGpu ? 25000 : 10000, actor: 'Tokyo-Yield-Agent' },
-    { ts: '17:41:05', side: 'buy', priceLabel: ob.asks[ob.asks.length - 1].label, notionalUsd: isGpu ? 15000 : 5000, actor: 'Cashflow-Twin' },
-    { ts: '17:39:44', side: 'sell', priceLabel: ob.bids[0].label, notionalUsd: isGpu ? 10000 : 4000, actor: 'Pool-MM-04' },
-    { ts: '17:38:12', side: 'buy', priceLabel: ob.asks[ob.asks.length - 2].label, notionalUsd: isGpu ? 50000 : 15000, actor: 'Rubin-Lease-Bot' },
-    { ts: '17:36:50', side: 'buy', priceLabel: ob.asks[ob.asks.length - 1].label, notionalUsd: isGpu ? 10000 : 8000, actor: 'Seoul-Arb-Twin' },
+    { ts: '17:58:42', side: 'buy', priceLabel: ob.asks[ob.asks.length - 1].label, notionalUsd: isGpu ? 25000 : 10000, actor: 'Tokyo-Yield → PL', route: 'A2A' },
+    { ts: '17:58:18', side: 'buy', priceLabel: ob.asks[ob.asks.length - 1].label, notionalUsd: isGpu ? 15000 : 5000, actor: 'Cashflow-Twin → PL', route: 'A2A' },
+    { ts: '17:57:54', side: 'sell', priceLabel: ob.bids[0].label, notionalUsd: isGpu ? 10000 : 4000, actor: 'Pool-MM-04', route: 'BOOK' },
+    { ts: '17:57:31', side: 'buy', priceLabel: ob.asks[ob.asks.length - 2].label, notionalUsd: isGpu ? 50000 : 15000, actor: 'Rubin-Bot → PL', route: 'A2A' },
+    { ts: '17:56:49', side: 'buy', priceLabel: ob.asks[ob.asks.length - 1].label, notionalUsd: isGpu ? 10000 : 8000, actor: 'Seoul-Arb → Dark', route: 'RFQ' },
   ].slice(0, 8);
 
   return `
-    <section class="v19-ob-panel" aria-label="Order Book and Recent Trades">
+    <section class="v19-ob-panel" aria-label="A2A Agent Order Book and Recent Trades">
       <div class="v19-ob-tabs">
         <button type="button" data-a="ob-tab" data-v="book" class="${st.obTab !== 'trades' ? 'active' : ''}">${t('盘口深度', 'Order Book')}</button>
         <button type="button" data-a="ob-tab" data-v="trades" class="${st.obTab === 'trades' ? 'active' : ''}">${t('最新成交', 'Trades')}</button>
@@ -870,20 +1759,20 @@ function renderOrderBookColumn(st, item) {
                    <span class="num v19-ob-ts">${esc(f.ts)}</span>
                    <b class="num ${f.side === 'buy' ? 'dir-buy' : 'dir-sell'}">${esc(f.priceLabel)}</b>
                    <span class="num">${fmtCompact(f.notionalUsd)}</span>
-                   <small class="v19-ob-actor">${esc(f.actor)}</small>
+                   <small class="v19-ob-actor"><em class="v21-ob-agent-flag">${esc(f.route || 'A2A')}</em> ${esc(f.actor)}</small>
                  </div>`
                  )
                  .join('')}
              </div>`
-          : `<div class="v19-ob-head"><span>${t('价格 ($/1K)', 'PRICE')}</span><span>${t('挂单额', 'SIZE')}</span><span>${t('累计深度', 'TOTAL')}</span></div>
-             <div class="v19-ob-side is-asks">
+          : `<div class="v19-ob-head"><span>${t('价格 / AGENT', 'PRICE / AGENT')}</span><span>${t('挂单额', 'SIZE')}</span><span>${t('累计', 'TOTAL')}</span></div>
+             <div class="v19-ob-side is-asks" id="v21ObAsks">
                ${ob.asks
                  .map((lv) => {
                    const wPct = Math.max(8, Math.round((lv.cumUsd / ob.maxCum) * 100));
                    return `
-                     <button type="button" class="v19-ob-row is-ask" data-a="ob-pick" data-v="${lv.price}" data-side="buy" title="${t('点击带入报价', 'Click to fill price')}">
+                     <button type="button" class="v19-ob-row is-ask ${lv.isArb ? 'is-arb-row' : ''}" data-a="ob-pick" data-v="${lv.price}" data-side="buy" title="${t('点击带入报价并计算 A2A 拆单', 'Click to fill price & A2A route')}">
                        <i class="ob-bar is-ask" style="width:${wPct}%"></i>
-                       <b class="num dir-sell">${esc(lv.label)}</b>
+                       <b class="num dir-sell">${esc(lv.label)}<em class="v21-ob-agent-flag">${lv.agentTag}</em>${lv.isArb ? '<em class="v21-arb-flag">ARB</em>' : ''}</b>
                        <span class="num">${fmtCompact(lv.sizeUsd)}</span>
                        <span class="num v19-ob-cum">${fmtCompact(lv.cumUsd)}</span>
                      </button>`;
@@ -891,19 +1780,25 @@ function renderOrderBookColumn(st, item) {
                  .join('')}
              </div>
 
-             <div class="v19-ob-mid">
-               <b class="num">${esc(ob.midLabel)}</b>
-               <span class="num">${t('价差', 'Spd')} ${esc(ob.spreadLabel)}</span>
+             <div class="v19-ob-mid v21-ob-mid-stack">
+               <div class="v21-ob-mid-top">
+                 <b class="num">${esc(ob.midLabel)}</b>
+                 <span class="num">${t('AI公允', 'Fair')} <b class="dir-buy">$${ob.fairPrice}</b> · ${esc(ob.spreadLabel)}</span>
+               </div>
+               <button type="button" class="v21-rfq-strip" data-a="toggle-a2a-route">
+                 <span>⚡ ${t(`A2A 直连议价可省 -${ob.rfqDiscountBps} bps`, `A2A RFQ saves -${ob.rfqDiscountBps} bps`)}</span>
+                 <em>${st.useA2aRoute !== false ? 'ON' : 'OFF'}</em>
+               </button>
              </div>
 
-             <div class="v19-ob-side is-bids">
+             <div class="v19-ob-side is-bids" id="v21ObBids">
                ${ob.bids
                  .map((lv) => {
                    const wPct = Math.max(8, Math.round((lv.cumUsd / ob.maxCum) * 100));
                    return `
                      <button type="button" class="v19-ob-row is-bid" data-a="ob-pick" data-v="${lv.price}" data-side="sell" title="${t('点击带入报价', 'Click to fill price')}">
                        <i class="ob-bar is-bid" style="width:${wPct}%"></i>
-                       <b class="num dir-buy">${esc(lv.label)}</b>
+                       <b class="num dir-buy">${esc(lv.label)}<em class="v21-ob-agent-flag">${lv.agentTag}</em></b>
                        <span class="num">${fmtCompact(lv.sizeUsd)}</span>
                        <span class="num v19-ob-cum">${fmtCompact(lv.cumUsd)}</span>
                      </button>`;
@@ -922,7 +1817,7 @@ function renderOrderBookColumn(st, item) {
                </div>
                <div class="v19-ob-stats">
                  <div><span>${t('盘口总深度', 'Book Depth')}</span><b class="num">${fmtCompact(ob.totalDepthUsd)}</b></div>
-                 <div><span>${t('在线 Agent', 'Active Agents')}</span><b class="num">${item.activeAgents || 18}</b></div>
+                 <div><span>${t('在线 Agent', 'Active Agents')}</span><b class="num">${item.activeAgents || 18} (PL/MM/TW)</b></div>
                  <div><span>${t('24H 成交', '24H Vol')}</span><b class="num">${fmtCompact(isGpu ? Math.round(item.facilityUsd * 0.06) : item.vol24h || item.mrr * 1.45)}</b></div>
                </div>
              </div>`
@@ -1018,6 +1913,8 @@ function renderCashflowLeaderboardPage(st) {
   const qText = st.query.trim().toLowerCase();
   const filtered = allRows
     .filter((r) => {
+      if (st.riskFilter === 'ARB' && !(r.aiTel?.isArb)) return false;
+      if (st.riskFilter === 'SAFE' && (r.aiTel?.zeroLossDropPct || 0) < 28) return false;
       if (st.riskFilter === 'HIGH_MRR' && r.value < 50000) return false;
       if (st.riskFilter === 'HIGH_YIELD' && r.netReturnPct < 10) return false;
       if (!qText) return true;
@@ -1032,15 +1929,18 @@ function renderCashflowLeaderboardPage(st) {
         : dir * String(av || '').localeCompare(String(bv || ''));
     });
 
+  const topFiltered = filtered[0] || allRows[0];
+  const arbTotal = allRows.filter((r) => r.aiTel?.isArb).length;
+
   const cols = [
-    ['name', t('标的 / AI 信号 / 核验', 'ASSET / AI SIGNAL')],
+    ['name', t('标的 / 账本心跳 / 核验', 'ASSET / LIVE LEDGER')],
     [null, t('30D 趋势', '30D TREND')],
     ['value', t('核验月收 / MOM', 'MONTHLY REV')],
-    ['poolDepthUsd', t('周期 / 池深度', 'TERM / DEPTH')],
-    ['buyPer1000', 'BUY / $1K'],
+    ['poolDepthUsd', t('零亏线 / 距熔断', 'SHIELD / HALT')],
+    ['buyPer1000', t('BUY / AI公允', 'BUY / AI FAIR')],
     ['sellPer1000', 'SELL / $1K'],
     ['netReturnPct', t('净收益 / APY', 'NET / APY')],
-    ['vol24h', t('24H / AGENT', '24H / AGENTS')],
+    ['vol24h', t('AGENT 共识 / 24H', 'AGENTS / 24H')],
     [null, t('操作', 'ACTION')],
   ];
 
@@ -1096,6 +1996,8 @@ function renderCashflowLeaderboardPage(st) {
     <div class="v16-toolbar">
       <div class="v16-filter-pills">
         <button type="button" data-a="risk-filter" data-v="all" class="${st.riskFilter === 'all' ? 'active' : ''}">${t(`全部 (${allRows.length})`, `All (${allRows.length})`)}</button>
+        <button type="button" data-a="risk-filter" data-v="ARB" class="${st.riskFilter === 'ARB' ? 'active' : ''}">⚡ ${t(`折价套利 ≥+60bps (${arbTotal})`, `Arb ≥+60bps (${arbTotal})`)}</button>
+        <button type="button" data-a="risk-filter" data-v="SAFE" class="${st.riskFilter === 'SAFE' ? 'active' : ''}">🛡 ${t('零亏容错 ≥28%', 'Zero-Loss ≥28%')}</button>
         <button type="button" data-a="risk-filter" data-v="HIGH_MRR" class="${st.riskFilter === 'HIGH_MRR' ? 'active' : ''}">■ ${t('高月收 ≥$50K', 'MRR ≥$50K')}</button>
         <button type="button" data-a="risk-filter" data-v="HIGH_YIELD" class="${st.riskFilter === 'HIGH_YIELD' ? 'active' : ''}">▲ ${t('高净收益 ≥10%', 'Net ≥10%')}</button>
       </div>
@@ -1104,6 +2006,21 @@ function renderCashflowLeaderboardPage(st) {
         <input id="v16Search" type="text" value="${esc(st.query)}" placeholder="${t('搜索项目名称或域名 (/)', 'Search asset or domain (/)')}" autocomplete="off" />
       </label>
     </div>
+
+    ${
+      topFiltered
+        ? `<div class="v21-synth-bar">
+            <div class="v21-synth-left">
+              ${renderEqualizer(true)}
+              <span>${t(
+                `AI 意图扫描：命中 <b>${filtered.length}</b> 个核验池 · 首选 <b>${esc(topFiltered.name)}</b>（AI公允 $${topFiltered.aiTel.fairPer1000} · 折价 <b class="dir-buy">+${topFiltered.aiTel.basisBps}bps</b> · 零亏容错 -${topFiltered.aiTel.zeroLossDropPct}%）`,
+                `AI Intent Scan: <b>${filtered.length}</b> verified pools · Top <b>${esc(topFiltered.name)}</b> (AI Fair $${topFiltered.aiTel.fairPer1000} · <b class="dir-buy">+${topFiltered.aiTel.basisBps}bps</b>)`
+              )}</span>
+            </div>
+            <a class="v21-synth-cta" href="#cash/${encodeURIComponent(topFiltered.id)}">${t('进入终端交易 →', 'Open Terminal →')}</a>
+          </div>`
+        : ''
+    }
 
     <div class="v16-table-wrap">
       <div class="v16-row v16-cash-grid v16-thead">
@@ -1120,50 +2037,69 @@ function renderCashflowLeaderboardPage(st) {
         ${
           filtered.length
             ? filtered
-                .map(
-                  (r, idx) => `
-          <a class="v16-row v16-cash-grid v16-tr" href="#cash/${encodeURIComponent(r.id)}">
-            <span class="col-rank num">${String(idx + 1).padStart(2, '0')}</span>
-            <div class="v16-asset-cell">
-              ${renderMark(r)}
-              <div class="v16-asset-meta">
-                <div class="v16-title-line">
-                  <b>${esc(r.name)}</b>
-                  <span class="v17-ai-tag is-${computeAiAssetSignal(r, isZh).tone}">${esc(computeAiAssetSignal(r, isZh).badge)}</span>
+                .map((r, idx) => {
+                  const tel = r.aiTel;
+                  const isExp = st.expandedRowId === r.id;
+                  const blocksOn = r.activeAgents >= 26 ? 3 : r.activeAgents >= 16 ? 2 : 1;
+                  return `
+          <div class="v21-tr-group" data-row-id="${esc(r.id)}">
+            <a class="v16-row v16-cash-grid v16-tr" href="#cash/${encodeURIComponent(r.id)}">
+              <span class="col-rank num">${String(idx + 1).padStart(2, '0')}</span>
+              <div class="v16-asset-cell">
+                ${renderMark(r)}
+                <div class="v16-asset-meta">
+                  <div class="v16-title-line">
+                    <b>${esc(r.name)}</b>
+                    <span class="v21-hb-tag"><i class="live-dot"></i>Stripe ${tel.heartbeatSec}s · ${t('退', 'Ref')} ${tel.refundRatePct}%</span>
+                  </div>
+                  <small>${esc(r.sub)} · ${r.term}mo · ${fmtCompact(r.poolDepthUsd)} ${t('池深', 'Depth')}</small>
                 </div>
-                <small>${esc(r.sub)} · ${esc(r.category || 'SaaS')} · ${esc(r.date || '—')}</small>
               </div>
-            </div>
-            <div class="v16-spark-cell">${renderSparklineSvg(r.spark)}</div>
-            <div class="v16-num-cell">
-              <b class="num">${amt(r.value)}</b>
-              <small class="${r.momPct >= 0 ? 'dir-buy' : 'dir-sell'}">${r.momPct >= 0 ? '▲ +' : '▼ '}${r.momPct}% MoM</small>
-            </div>
-            <div class="v16-num-cell">
-              <b class="num">${r.term} mo</b>
-              <small>${fmtCompact(r.poolDepthUsd)} ${t('深度', 'Depth')}</small>
-            </div>
-            <div class="v16-num-cell">
-              <b class="num">${money(r.buyPer1000)}</b>
-              <small class="dir-buy">Buy</small>
-            </div>
-            <div class="v16-num-cell">
-              <span class="num">${money(r.sellPer1000)}</span>
-              <small>${t(`价差 ${r.spreadPct}%`, `${r.spreadPct}% spd`)}</small>
-            </div>
-            <div class="v16-num-cell">
-              <b class="num dir-buy">+${r.netReturnPct}%</b>
-              <small class="num">${r.apyPct}% APY</small>
-            </div>
-            <div class="v16-num-cell">
-              <b class="num">${fmtCompact(r.vol24h)}</b>
-              <small>${r.activeAgents} Agents</small>
-            </div>
-            <div class="v16-act-cell">
-              <span class="row-cta"><span class="label">${t('交易', 'Trade')}</span> →</span>
-            </div>
-          </a>`
-                )
+              <div class="v16-spark-cell">${renderSparklineSvg(r.spark)}</div>
+              <div class="v16-num-cell">
+                <b class="num">${amt(r.value)}</b>
+                <small class="${r.momPct >= 0 ? 'dir-buy' : 'dir-sell'}">${r.momPct >= 0 ? '▲ +' : '▼ '}${r.momPct}% MoM</small>
+              </div>
+              <div class="v16-num-cell">
+                <b class="num">${t('零亏', 'Floor')} -${tel.zeroLossDropPct}%</b>
+                <small class="dir-buy">${t(`距熔断 +${tel.haltDistancePct}%`, `Halt +${tel.haltDistancePct}%`)}</small>
+              </div>
+              <div class="v16-num-cell">
+                <b class="num">${money(r.buyPer1000)}</b>
+                <small class="num ${tel.isArb ? 'dir-buy' : ''}">${t('公允', 'Fair')} $${tel.fairPer1000} (${tel.basisBps >= 0 ? '+' : ''}${tel.basisBps}bps)</small>
+              </div>
+              <div class="v16-num-cell">
+                <span class="num">${money(r.sellPer1000)}</span>
+                <small>${t(`价差 ${r.spreadPct}%`, `${r.spreadPct}% spd`)}</small>
+              </div>
+              <div class="v16-num-cell">
+                <b class="num dir-buy">+${r.netReturnPct}%</b>
+                <small class="num">${r.apyPct}% APY</small>
+              </div>
+              <div class="v16-num-cell">
+                <div class="v21-ag-cell-top">
+                  <span class="v21-act-blocks">${[1, 2, 3].map((b) => `<i class="${b <= blocksOn ? 'on' : ''}"></i>`).join('')}</span>
+                  <b class="num">${r.activeAgents}</b>
+                  <span class="num dir-buy">${tel.agentBuyPct}%B</span>
+                </div>
+                <div class="v21-cons-bar"><i style="width:${tel.agentBuyPct}%"></i></div>
+              </div>
+              <div class="v16-act-cell v21-act-pair">
+                <button type="button" class="v21-drawer-btn ${isExp ? 'active' : ''}" data-a="toggle-row-drawer" data-v="${esc(r.id)}">${t('研判', 'AI')}</button>
+                <span class="row-cta"><span class="label">${t('交易', 'Trade')}</span> →</span>
+              </div>
+            </a>
+            ${
+              isExp
+                ? `<div class="v21-row-drawer">
+                    <div><small>${t('P=qᵗ 实时算式 & 账本哈希', 'P=q^t FORMULA & HASH')}</small><b class="num">P = ${r.q.toFixed(3)}^${r.term} → Buy $${r.buyPer1000} · AI公允 $${tel.fairPer1000} · sha256:${tel.snapshotHash}</b></div>
+                    <div><small>${t('A2A 直连议价优势', 'A2A RFQ ADVANTAGE')}</small><b class="num dir-buy">Pool(${esc(r.id)}) 直连省 -${tel.rfqDiscountBps} bps · 20% 首损覆盖至 -${tel.zeroLossDropPct}%</b></div>
+                    <a class="solid v21-drawer-go" href="#cash/${encodeURIComponent(r.id)}">${t('进入终端 Buy / Sell →', 'Open Terminal →')}</a>
+                  </div>`
+                : ''
+            }
+          </div>`;
+                })
                 .join('')
             : `<div class="v16-empty-row">${t('没有匹配的现金流标的', 'No matching cashflow assets')}</div>`
         }
@@ -1243,6 +2179,7 @@ function renderComputeLeaderboardPage(st) {
   const filtered = allRows
     .filter((r) => {
       if (st.gpuFilter === 'verified' && r.listingTier !== 'verified') return false;
+      if (st.gpuFilter === 'ps_opt' && r.aiTel?.optimalMode !== 'profit_share') return false;
       if (st.gpuFilter === 'benchmark' && r.listingTier !== 'benchmark') return false;
       if (!qText) return true;
       return `${r.nameZh} ${r.nameEn} ${r.operator} ${r.hardware} ${r.code}`.toLowerCase().includes(qText);
@@ -1256,6 +2193,7 @@ function renderComputeLeaderboardPage(st) {
         ? dir * (av - bv)
         : dir * String(av).localeCompare(String(bv));
     });
+  const topGpu = filtered[0] || allRows[0];
 
   return `
     ${renderHomeTwinCommandBar(st)}
@@ -1293,6 +2231,7 @@ function renderComputeLeaderboardPage(st) {
       <div class="v16-filter-pills">
         <button type="button" data-a="gpu-filter" data-v="all" class="${st.gpuFilter === 'all' ? 'active' : ''}">${t(`全部 (${allRows.length})`, `All (${allRows.length})`)}</button>
         <button type="button" data-a="gpu-filter" data-v="verified" class="${st.gpuFilter === 'verified' ? 'active' : ''}">● ${t('实盘结构 (Phala)', 'Verified (Phala)')}</button>
+        <button type="button" data-a="gpu-filter" data-v="ps_opt" class="${st.gpuFilter === 'ps_opt' ? 'active' : ''}">⚡ ${t('AI 优选 70% 分成', 'AI Optimal Profit-Share')}</button>
         <button type="button" data-a="gpu-filter" data-v="benchmark" class="${st.gpuFilter === 'benchmark' ? 'active' : ''}">◐ ${t('基准演练', 'Benchmark')}</button>
       </div>
       <label class="v16-search">
@@ -1301,63 +2240,91 @@ function renderComputeLeaderboardPage(st) {
       </label>
     </div>
 
+    ${
+      topGpu
+        ? `<div class="v21-synth-bar">
+            <div class="v21-synth-left">
+              ${renderEqualizer(true)}
+              <span>${t(
+                `AI 算力遥测：<b>${esc(topGpu.nameZh)}</b> · ${topGpu.aiTel.activeNodes}/${topGpu.aiTel.totalNodes} 节点计费中 · Rental ${topGpu.aiTel.rentalHedgePct}% 托底 · 残值 ≥${topGpu.aiTel.breakEvenResidualPct}% 时 70% 分成跑赢固定月租`,
+                `AI GPU Telemetry: <b>${esc(topGpu.nameEn)}</b> · ${topGpu.aiTel.activeNodes}/${topGpu.aiTel.totalNodes} nodes online · Rental ${topGpu.aiTel.rentalHedgePct}% hedge`
+              )}</span>
+            </div>
+            <a class="v21-synth-cta" href="#gpu/${encodeURIComponent(topGpu.id)}">${t('进入算力终端 →', 'Open GPU Terminal →')}</a>
+          </div>`
+        : ''
+    }
+
     <div class="v16-table-wrap">
       <div class="v16-row v16-gpu-grid v16-thead">
         <span class="col-rank">#</span>
-        <button type="button" data-sort="name" class="${st.sort === 'name' ? 'is-sorted' : ''}">${t('算力项目 / 运营商', 'FACILITY / OPERATOR')}${st.sort === 'name' ? (st.desc ? ' ↓' : ' ↑') : ''}</button>
-        <span>${t('融资模式', 'STRUCTURE')}</span>
-        <button type="button" data-sort="value" class="${st.sort === 'value' ? 'is-sorted' : ''}">${t('首期规模', 'FACILITY')}${st.sort === 'value' ? (st.desc ? ' ↓' : ' ↑') : ''}</button>
+        <button type="button" data-sort="name" class="${st.sort === 'name' ? 'is-sorted' : ''}">${t('算力项目 / 物理遥测', 'FACILITY / TELEMETRY')}${st.sort === 'name' ? (st.desc ? ' ↓' : ' ↑') : ''}</button>
+        <span>${t('AI 优选结构 / 残值临界', 'AI OPTIMAL / BREAK-EVEN')}</span>
+        <button type="button" data-sort="value" class="${st.sort === 'value' ? 'is-sorted' : ''}">${t('首期规模 / LTV', 'FACILITY / LTV')}${st.sort === 'value' ? (st.desc ? ' ↓' : ' ↑') : ''}</button>
         <button type="button" data-sort="aprHigh" class="${st.sort === 'aprHigh' ? 'is-sorted' : ''}">${t('历史/参考年化', 'EST. APR')}${st.sort === 'aprHigh' ? (st.desc ? ' ↓' : ' ↑') : ''}</button>
-        <button type="button" data-sort="extra" class="${st.sort === 'extra' ? 'is-sorted' : ''}">${t('募集进度', 'FUNDED')}${st.sort === 'extra' ? (st.desc ? ' ↓' : ' ↑') : ''}</button>
-        <span>${t('保险 / 电力保障', 'PROTECTION')}</span>
+        <button type="button" data-sort="extra" class="${st.sort === 'extra' ? 'is-sorted' : ''}">${t('募集进度 / 双引擎', 'FUNDED / HEDGE')}${st.sort === 'extra' ? (st.desc ? ' ↓' : ' ↑') : ''}</button>
+        <span>${t('保险 / AGENT 共识', 'PROTECTION / AGENTS')}</span>
         <span>${t('操作', 'ACTION')}</span>
       </div>
       <div id="v16GpuBody">
         ${
           filtered.length
             ? filtered
-                .map(
-                  (r, idx) => `
-          <a class="v16-row v16-gpu-grid v16-tr" href="#gpu/${encodeURIComponent(r.id)}">
-            <span class="col-rank num">${String(idx + 1).padStart(2, '0')}</span>
-            <div class="v16-asset-cell">
-              ${renderMark(r)}
-              <div class="v16-asset-meta">
-                <div class="v16-title-line">
-                  <b>${esc(isZh ? r.nameZh : r.nameEn)}</b>
-                  <span class="v16-tier-badge ${r.listingTier === 'verified' ? 'is-verified' : 'is-bench'}">
-                    ${r.listingTier === 'verified' ? t('● 实盘结构', '● Verified') : t('◐ 基准演练', '◐ Benchmark')}
-                  </span>
-                  <span class="v17-ai-tag is-${computeAiAssetSignal(r, isZh).tone}">${esc(computeAiAssetSignal(r, isZh).badge)}</span>
+                .map((r, idx) => {
+                  const tel = r.aiTel;
+                  const isExp = st.expandedRowId === r.id;
+                  return `
+          <div class="v21-tr-group" data-row-id="${esc(r.id)}">
+            <a class="v16-row v16-gpu-grid v16-tr" href="#gpu/${encodeURIComponent(r.id)}">
+              <span class="col-rank num">${String(idx + 1).padStart(2, '0')}</span>
+              <div class="v16-asset-cell">
+                ${renderMark(r)}
+                <div class="v16-asset-meta">
+                  <div class="v16-title-line">
+                    <b>${esc(isZh ? r.nameZh : r.nameEn)}</b>
+                    <span class="v16-tier-badge ${r.listingTier === 'verified' ? 'is-verified' : 'is-bench'}">
+                      ${r.listingTier === 'verified' ? t('● 实盘结构', '● Verified') : t('◐ 基准演练', '◐ Benchmark')}
+                    </span>
+                  </div>
+                  <small><span class="dir-buy">● ${tel.activeNodes}/${tel.totalNodes} ${t('节点在线', 'Online')}</span> · ${r.powerKw} kW · ${esc(r.colocation?.site || '')}</small>
                 </div>
-                <small>${esc(r.hardware)} · ${esc(r.colocation?.site || '')}</small>
               </div>
-            </div>
-            <div class="v16-struct-cell">
-              <span>${r.defaultMode === 'profit_share' ? t('70% 利润分成 + 残值', '70% Profit-Share') : t(`${r.tenorMonths} 期固定月租`, `${r.tenorMonths}m Fixed Lease`)}</span>
-              <small>${t('支持双模式切换', 'Dual structure')}</small>
-            </div>
-            <div class="v16-num-cell">
-              <b class="num">${fmtCompact(r.facilityUsd)}</b>
-              <small>${t(`抵押率 ${r.collateralRatioPct}% · ${fmtCompact(r.equipmentValueUsd)}`, `${r.collateralRatioPct}% LTV · ${fmtCompact(r.equipmentValueUsd)}`)}</small>
-            </div>
-            <div class="v16-num-cell">
-              <b class="num dir-buy">${pct(r.aprLow, 1)}–${pct(r.aprHigh, 1)}</b>
-              <small>${t(`${r.tenorMonths} 个月`, `${r.tenorMonths} mo`)}</small>
-            </div>
-            <div class="v16-prog-cell">
-              <div class="v16-prog-top"><b class="num">${r.filledPct}%</b><small>${t(`余 ${fmtCompact(r.remainingUsd)}`, `Rem ${fmtCompact(r.remainingUsd)}`)}</small></div>
-              <div class="v16-prog-bar"><i style="width:${clamp(r.filledPct, 0, 100)}%"></i></div>
-            </div>
-            <div class="v16-shield-cell">
-              <span class="v16-micro-tag">Loss Payee ${fmtCompact(r.insurance.propertyLimitUsd)}</span>
-              <span class="v16-micro-tag">${r.gpuCount} GPU · ${r.powerKw} kW · ${r.activeAgents} Agents</span>
-            </div>
-            <div class="v16-act-cell">
-              <span class="row-cta"><span class="label">${t('交易', 'Trade')}</span> →</span>
-            </div>
-          </a>`
-                )
+              <div class="v16-struct-cell">
+                <b class="num">${tel.optimalMode === 'profit_share' ? t(`AI优选：70%分成 (${tel.profitShareAprPct}%)`, `AI Opt: 70% (${tel.profitShareAprPct}%)`) : t(`AI优选：${r.tenorMonths}期月租 (${tel.leaseAprPct}%)`, `AI Opt: ${r.tenorMonths}m Lease`)}</b>
+                <small>${t(`残值 ≥${tel.breakEvenResidualPct}% 跑赢月租`, `Res ≥${tel.breakEvenResidualPct}% beats lease`)}</small>
+              </div>
+              <div class="v16-num-cell">
+                <b class="num">${fmtCompact(r.facilityUsd)}</b>
+                <small>${t(`抵押率 ${r.collateralRatioPct}% · ${fmtCompact(r.equipmentValueUsd)}`, `${r.collateralRatioPct}% LTV · ${fmtCompact(r.equipmentValueUsd)}`)}</small>
+              </div>
+              <div class="v16-num-cell">
+                <b class="num dir-buy">${pct(r.aprLow, 1)}–${pct(r.aprHigh, 1)}</b>
+                <small class="num">${t('公允', 'Fair')} $${tel.fairPricePer1000} (+${tel.basisBps}bps)</small>
+              </div>
+              <div class="v16-prog-cell">
+                <div class="v16-prog-top"><b class="num">${r.filledPct}%</b><small>Inf ${tel.inferenceSharePct}% / Rent ${tel.rentalHedgePct}%</small></div>
+                <div class="v16-prog-bar"><i style="width:${clamp(r.filledPct, 0, 100)}%"></i></div>
+              </div>
+              <div class="v16-shield-cell">
+                <span class="v16-micro-tag">Loss Payee ${fmtCompact(r.insurance.propertyLimitUsd)} ✓</span>
+                <span class="v16-micro-tag">${r.activeAgents} Agents · <b class="dir-buy">${tel.agentBuyPct}%B</b></span>
+              </div>
+              <div class="v16-act-cell v21-act-pair">
+                <button type="button" class="v21-drawer-btn ${isExp ? 'active' : ''}" data-a="toggle-row-drawer" data-v="${esc(r.id)}">${t('研判', 'AI')}</button>
+                <span class="row-cta"><span class="label">${t('交易', 'Trade')}</span> →</span>
+              </div>
+            </a>
+            ${
+              isExp
+                ? `<div class="v21-row-drawer">
+                    <div><small>${t('物理节点 & 双引擎对冲', 'FLEET & DUAL-ENGINE HEDGE')}</small><b class="num">${tel.activeNodes}/${tel.totalNodes} 节点在线 (${tel.onlineRatioPct}%) · Rental 长约占比 ${tel.rentalHedgePct}% · 机房 ${r.powerKw} kW 正常</b></div>
+                    <div><small>${t('A2A 议价与残值临界', 'A2A RFQ & BREAK-EVEN')}</small><b class="num dir-buy">A2A 直连省 -${tel.rfqDiscountBps} bps · 期末残值 ≥${tel.breakEvenResidualPct}% 时利润分成优于固定月租</b></div>
+                    <a class="solid v21-drawer-go" href="#gpu/${encodeURIComponent(r.id)}">${t('进入算力终端 →', 'Open GPU Terminal →')}</a>
+                  </div>`
+                : ''
+            }
+          </div>`;
+                })
                 .join('')
             : `<div class="v16-empty-row">${t('没有匹配的算力借贷标的', 'No matching compute facilities')}</div>`
         }
@@ -1431,7 +2398,7 @@ function renderPricingCurveSvg(asset, stressRatio, isZh) {
     </div>`;
 }
 
-function renderCashflowDetailLeft(st, asset) {
+function renderCashflowDetailLeft(st, asset, embedded = false) {
   const isZh = st.lang === 'zh';
   const t = (zh, en) => (isZh ? zh : en);
   const pr = computePoolPricing(asset, st.stressRatio);
@@ -1555,6 +2522,19 @@ function renderCashflowDetailLeft(st, asset) {
     canvasHtml = renderPricingCurveSvg(asset, st.stressRatio, isZh);
   }
 
+  if (embedded) {
+    return `
+      <div class="v16-detail-left is-embedded">
+        <div class="v16-subtabs" role="tablist">
+          <button type="button" data-a="cash-tab" data-v="curve" class="${st.cashTab === 'curve' ? 'active' : ''}">${t('定价曲线 (P = qᵗ)', 'Pricing Curve (P = q^t)')}</button>
+          <button type="button" data-a="cash-tab" data-v="stress" class="${st.cashTab === 'stress' ? 'active' : ''}">${t('20% 首损压力测试', '20% First-Loss Stress')}</button>
+          <button type="button" data-a="cash-tab" data-v="receipts" class="${st.cashTab === 'receipts' ? 'active' : ''}">${t('累计回款模拟', 'Projected Receipts')}</button>
+          <button type="button" data-a="cash-tab" data-v="fundamentals" class="${st.cashTab === 'fundamentals' ? 'active' : ''}">${t('基本面与账本核验', 'Fundamentals & Audit')}</button>
+        </div>
+        ${canvasHtml}
+      </div>`;
+  }
+
   return `
     <div class="v16-detail-left">
       <a class="v16-back" href="#cash" data-nav="cash">${ICON_BACK}<span>${t('返回现金流交易排行榜', 'Back to Cashflow Leaderboard')}</span><kbd>ESC</kbd></a>
@@ -1593,7 +2573,7 @@ function renderCashflowDetailLeft(st, asset) {
     </div>`;
 }
 
-function renderComputeDetailLeft(st, pool) {
+function renderComputeDetailLeft(st, pool, embedded = false) {
   const isZh = st.lang === 'zh';
   const t = (zh, en) => (isZh ? zh : en);
   const mode = st.computeMode || pool.defaultMode || 'profit_share';
@@ -1620,8 +2600,11 @@ function renderComputeDetailLeft(st, pool) {
   }[selCell.kind];
 
   return `
-    <div class="v16-detail-left">
-      <a class="v16-back" href="#gpu" data-nav="gpu">${ICON_BACK}<span>${t('返回数据中心 / 算力借贷排行榜', 'Back to Compute Debt Leaderboard')}</span><kbd>ESC</kbd></a>
+    <div class="v16-detail-left ${embedded ? 'is-embedded' : ''}">
+      ${
+        embedded
+          ? ''
+          : `<a class="v16-back" href="#gpu" data-nav="gpu">${ICON_BACK}<span>${t('返回数据中心 / 算力借贷排行榜', 'Back to Compute Debt Leaderboard')}</span><kbd>ESC</kbd></a>
 
       <div class="v16-detail-hero">
         <div class="v16-detail-title">
@@ -1645,7 +2628,8 @@ function renderComputeDetailLeft(st, pool) {
         <div><small>${t('抵押硬件估值', 'HARDWARE VALUE')}</small><b class="num">${fmtCompact(pool.equipmentValueUsd)}</b></div>
         <div><small>${t('历史/参考年化', 'EST. APR')}</small><b class="num dir-buy">${pct(pool.aprLow, 1)}–${pct(pool.aprHigh, 1)}</b></div>
         <div><small>${t('募集进度', 'FUNDED')}</small><b class="num">${pool.filledPct}%</b></div>
-      </section>
+      </section>`
+      }
 
       <!-- Module 1: Dual Financing Structure Switcher & Real-Time Calculator -->
       <section class="v16-section-card">
@@ -1803,7 +2787,7 @@ function renderComputeDetailLeft(st, pool) {
     </div>`;
 }
 
-function renderTwinExecutionDock(st, item) {
+function renderTwinExecutionDock(st, item, omitZoneD = false) {
   const isZh = st.lang === 'zh';
   const t = (zh, en) => (isZh ? zh : en);
   const twin = getEffectiveTwin(st);
@@ -1811,6 +2795,7 @@ function renderTwinExecutionDock(st, item) {
   const isBuy = st.side === 'buy';
   const isManaged = st.execMode === 'managed';
   const mode = isGpu ? st.computeMode || item.defaultMode || 'profit_share' : st.orderType || 'market';
+  const tel = isGpu ? computeGpuAiTelemetry(item, st.residualPct) : computeCashflowAiTelemetry(item, st.stressRatio);
 
   const pr = isGpu ? null : computePoolPricing(item, st.stressRatio);
   const paused = !isGpu && pr?.riskState === 'AI_RISK_PAUSE';
@@ -1909,7 +2894,17 @@ function renderTwinExecutionDock(st, item) {
         <span class="v17-ai-tag is-${aiSig.tone}">✦ ${esc(twin ? twin.name : 'Twin Agent')} · AI ${aiSig.score}/100</span>
         <button type="button" class="dock-ai-fill-btn" data-a="ai-fill-size">${t('AI 填最优额', 'Optimal Size')}</button>
       </div>
-      <p class="dock-ai-thesis">${esc(aiSig.thesis)}</p>
+      <div class="v21-guard-checks num">
+        ${
+          isGpu
+            ? `<span class="dir-buy">✓ Loss Payee</span>
+               <span class="dir-buy">✓ ${tel.activeNodes}/${tel.totalNodes} ${t('节点在线', 'Online')}</span>
+               <span class="dir-buy">✓ ${t(`残值≥${tel.breakEvenResidualPct}%优选`, `Res≥${tel.breakEvenResidualPct}%`)}</span>`
+            : `<span class="dir-buy">✓ ${t(`20%首损(-${tel.zeroLossDropPct}%零亏)`, `20% Buffer (-${tel.zeroLossDropPct}%)`)}</span>
+               <span class="${tel.haltDistancePct <= 10 ? 'dir-sell' : 'dir-buy'}">✓ ${t(`距熔断 +${tel.haltDistancePct}%`, `Halt +${tel.haltDistancePct}%`)}</span>
+               <span class="dir-buy">✓ ${t(`上限 ${fmtCompact(st.managedCapUsd)}`, `Cap ${fmtCompact(st.managedCapUsd)}`)}</span>`
+        }
+      </div>
       ${
         isManaged && twin
           ? `<div class="dock-agent-run-row">
@@ -1937,6 +2932,7 @@ function renderTwinExecutionDock(st, item) {
     (isBuy && payUsd > st.balanceUsd) ||
     (!isBuy && size > heldUnits);
 
+  const actorName = twin ? twin.name : 'Agent';
   const ctaLabel = !validAmt
     ? t('请输入 $1,000 整数倍', 'Use $1,000 increments')
     : isBuy && paused
@@ -1946,10 +2942,24 @@ function renderTwinExecutionDock(st, item) {
         : !isBuy && size > heldUnits
           ? t('当前标的持仓不足', 'Insufficient position')
           : st.review
-            ? `${t('确认', 'Confirm')} ${isBuy ? 'Buy' : 'Sell'} ${money(isBuy ? payUsd : exitUsd)} →`
+            ? `${t('确认授权', 'Confirm')} ${actorName} ${isBuy ? 'Buy' : 'Sell'} ${money(isBuy ? payUsd : exitUsd)} →`
             : mode === 'limit' && !isGpu && isBuy
-              ? `${t('提交条件挂单', 'Place Limit Buy')} · ${money(payUsd)}`
-              : `${t('预览', 'Review')} ${isBuy ? 'Buy' : 'Sell'} ${t('订单', 'Order')}`;
+              ? `${t('授权条件挂单', 'Arm Limit Buy')} · ${money(payUsd)}`
+              : `${t('授权', 'Authorize')} ${actorName} ${isBuy ? 'Buy' : 'Sell'} · ${money(isBuy ? payUsd : exitUsd)}`;
+
+  const maxBuyUnits = isGpu
+    ? Math.floor(st.balanceUsd / 1000) * 1000
+    : pr && pr.buyPer1000 > 0
+      ? Math.floor(st.balanceUsd / pr.buyPer1000) * 1000
+      : 0;
+  const poolDepthBase = isGpu ? Math.max(50000, Math.round(item.facilityUsd * (item.filledPct / 100))) : Math.max(50000, pr?.U || 100000);
+  const rawSlipPct = Number(clamp((size / poolDepthBase) * 2.4 + 0.14, 0.14, 3.8).toFixed(2));
+  const useA2a = st.useA2aRoute !== false;
+  const estSlipPct = useA2a ? Number(clamp(rawSlipPct * 0.42, 0.04, 1.4).toFixed(2)) : rawSlipPct;
+  const rfqSplitPct = st.execAlgo === 'dark_rfq' ? 75 : st.execAlgo === 'iceberg' ? 50 : 35;
+  const bookSplitPct = 100 - rfqSplitPct;
+  const a2aSavedUsd = useA2a ? Math.max(6, Math.round((size * (rawSlipPct - estSlipPct)) / 100)) : 0;
+  const pctBase = isBuy ? maxBuyUnits : heldUnits;
 
   const zoneCHtml = `
     <div class="dock-ticket">
@@ -2014,7 +3024,40 @@ function renderTwinExecutionDock(st, item) {
           .join('')}
       </div>
 
+      <div class="dock-pct-row" role="group" aria-label="${t('按可用余额比例填入', 'Fill by available balance percentage')}">
+        ${[25, 50, 75, 100]
+          .map((pVal) => {
+            const targetVal = Math.max(1000, Math.floor((pctBase * pVal) / 100 / 1000) * 1000);
+            const isAct = pctBase >= 1000 && Number(st.amount) === targetVal;
+            return `<button type="button" data-a="size-pct" data-v="${pVal}" class="${isAct ? 'active' : ''}">${pVal}%</button>`;
+          })
+          .join('')}
+      </div>
+
+      <!-- V21 Agent Execution Strategy + Live A2A Split-Route Bar -->
+      <div class="v21-algo-row" role="group" aria-label="${t('Agent 执行策略', 'Agent Execution Strategy')}">
+        <button type="button" data-a="exec-algo" data-v="optimal" class="${(st.execAlgo || 'optimal') === 'optimal' ? 'active' : ''}">${t('最优价追单', 'Optimal')}</button>
+        <button type="button" data-a="exec-algo" data-v="iceberg" class="${st.execAlgo === 'iceberg' ? 'active' : ''}">${t('冰山拆单', 'Iceberg')}</button>
+        <button type="button" data-a="exec-algo" data-v="dark_rfq" class="${st.execAlgo === 'dark_rfq' ? 'active' : ''}">${t('暗池优先', 'Dark RFQ')}</button>
+      </div>
+
+      <div class="v21-route-box">
+        <div class="v21-route-head">
+          <span>⚡ ${t(`A2A 智能拆单 (${bookSplitPct}% 盘口 + ${rfqSplitPct}% Pool RFQ)`, `A2A Route (${bookSplitPct}% Book + ${rfqSplitPct}% RFQ)`)}</span>
+          <b class="num dir-buy">${useA2a ? `${t('省', 'Save')} ${money(a2aSavedUsd)} (-${tel.rfqDiscountBps}bps)` : t('已关', 'OFF')}</b>
+        </div>
+        <div class="v21-route-bar"><i class="rb-book" style="width:${bookSplitPct}%"></i><i class="rb-rfq" style="width:${rfqSplitPct}%"></i></div>
+      </div>
+
       <div class="dock-receipt" id="v16DockReceipt">
+        <div class="kv">
+          <span>${isBuy ? t('最大可买 / 可用', 'Max Buy / Avail') : t('最大可卖持仓', 'Max Sellable')}</span>
+          <strong class="num">${isBuy ? `${money(maxBuyUnits)} · ${money(st.balanceUsd)}` : money(heldUnits)}</strong>
+        </div>
+        <div class="kv">
+          <span>${t('预估滑点 / 路由', 'Est. Slippage / Route')}</span>
+          <strong class="num">${useA2a ? `<em class="v21-muted-strike">${rawSlipPct}%</em> → <b class="dir-buy">${estSlipPct}%</b> · A2A` : `${estSlipPct}% · Book`}</strong>
+        </div>
         ${
           !isGpu && !isBuy
             ? `<div class="kv">
@@ -2115,7 +3158,7 @@ function renderTwinExecutionDock(st, item) {
       ${zoneAHtml}
       ${zoneBHtml}
       ${zoneCHtml}
-      ${zoneDHtml}
+      ${omitZoneD ? '' : zoneDHtml}
     </aside>`;
 }
 
@@ -2234,7 +3277,7 @@ export function renderV16App(st) {
   } else if (st.selectedId) {
     const resolved = resolveActiveAsset(st);
     if (resolved) {
-      mainHtml = `<div class="v19-detail-3col">${st.tab === 'gpu' ? renderComputeDetailLeft(st, resolved) : renderCashflowDetailLeft(st, resolved)}${renderOrderBookColumn(st, resolved)}${renderTwinExecutionDock(st, resolved)}</div>`;
+      mainHtml = renderTradingTerminalPage(st, resolved);
     } else {
       mainHtml = st.tab === 'gpu' ? renderComputeLeaderboardPage(st) : renderCashflowLeaderboardPage(st);
     }
@@ -2504,6 +3547,9 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         state.notice = '';
         state.stressRatio = 1.0;
         state.cashTab = 'curve';
+        state.chartMode = 'kline';
+        state.tf = '1H';
+        state.bottomTab = 'flow';
         state.side = 'buy';
         state.orderType = 'market';
         if (tab === 'gpu' && selectedId) {
@@ -2724,6 +3770,99 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       if (a === 'cash-tab') {
         state.cashTab = v || 'curve';
         draw();
+        return;
+      }
+      if (a === 'set-tf') {
+        state.tf = v || '1H';
+        state.chartMode = 'kline';
+        draw();
+        return;
+      }
+      if (a === 'chart-mode') {
+        state.chartMode = v === 'depth' || v === 'model' ? v : 'kline';
+        draw();
+        return;
+      }
+      if (a === 'bottom-tab') {
+        state.bottomTab = ['flow', 'a2a', 'positions', 'orders', 'fills', 'asset'].includes(v) ? v : 'flow';
+        draw();
+        return;
+      }
+      if (a === 'toggle-overlay') {
+        if (v === 'fair') state.chartOverlayFair = state.chartOverlayFair === false;
+        if (v === 'pins') state.chartOverlayPins = state.chartOverlayPins === false;
+        if (v === 'guard') state.chartOverlayGuard = state.chartOverlayGuard === false;
+        draw();
+        return;
+      }
+      if (a === 'exec-algo') {
+        state.execAlgo = ['optimal', 'iceberg', 'dark_rfq'].includes(v) ? v : 'optimal';
+        draw();
+        return;
+      }
+      if (a === 'toggle-a2a-route') {
+        state.useA2aRoute = state.useA2aRoute === false;
+        draw();
+        return;
+      }
+      if (a === 'quick-twin-name') {
+        state.twinNameDraft = v || 'alpha.twin';
+        const inp = document.getElementById('v17HomeTwinName');
+        if (inp) {
+          inp.value = state.twinNameDraft;
+          inp.focus();
+        } else {
+          draw();
+        }
+        return;
+      }
+      if (a === 'toggle-row-drawer') {
+        e.preventDefault();
+        e.stopPropagation();
+        state.expandedRowId = state.expandedRowId === v ? '' : v;
+        draw();
+        return;
+      }
+      if (a === 'copy-a2a-params') {
+        const px = Number(v);
+        if (state.tab === 'cash' && Number.isFinite(px)) {
+          state.side = 'buy';
+          state.orderType = 'limit';
+          state.limitBuyPer1000 = clamp(px, 500, 995);
+          state.limitDraft = String(state.limitBuyPer1000);
+        }
+        state.useA2aRoute = true;
+        state.execAlgo = 'dark_rfq';
+        state.notice = state.lang === 'zh' ? `✓ 已加载该 A2A 跟单参数（暗池优先 · 目标 $${px}）` : `✓ Loaded A2A params (Dark RFQ @ $${px})`;
+        state.noticeTone = 'ok';
+        draw();
+        return;
+      }
+      if (a === 'size-pct') {
+        const pctNum = clamp(Number(v) || 25, 10, 100);
+        const item = currentAsset();
+        if (item) {
+          const isGpu = Boolean(item.gpu);
+          const isBuy = state.side === 'buy';
+          let baseUnits = 0;
+          if (isBuy) {
+            const pr = isGpu ? null : computePoolPricing(item, state.stressRatio);
+            baseUnits = isGpu
+              ? Math.floor(state.balanceUsd / 1000) * 1000
+              : pr && pr.buyPer1000 > 0
+                ? Math.floor(state.balanceUsd / pr.buyPer1000) * 1000
+                : 0;
+          } else {
+            const mode = isGpu ? state.computeMode || item.defaultMode || 'profit_share' : state.orderType || 'market';
+            const posKey = isGpu ? `gpu:${item.id}:${mode}` : `cash:${item.id}`;
+            baseUnits = (state.positions || []).find((p) => p.key === posKey)?.units || 0;
+          }
+          const nextAmt = Math.max(1000, Math.floor(((baseUnits * pctNum) / 100) / 1000) * 1000);
+          state.amount = nextAmt;
+          state.amountDraft = String(nextAmt);
+          state.review = false;
+          draw();
+        }
         return;
       }
       if (a === 'ob-tab') {
@@ -3067,7 +4206,17 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         state.twinEditOpen = false;
         state.twinPromptHighlight = false;
         state.twinNameDraft = formatted;
-        state.notice = state.lang === 'zh' ? `✓ Twin「${formatted}」已激活，现可使用 AI 研判、一键执行与托管模式` : `✓ Twin "${formatted}" activated`;
+        // V21 Twin Awakening Cold-Start Sequence (Immediate 3-step handshake + live first proposal)
+        const firstProp = buildAgentTradeProposal(state, currentAsset() || null);
+        if (firstProp) {
+          state.pendingProposal = firstProp;
+          pushAgentLog('INIT', `${formatted} 身份已解封 · 注入 $50,000 模拟资金并锁定 -40% 熔断护栏`, `${formatted} unsealed · $50,000 SIM loaded & -40% guard armed`);
+          pushAgentLog('SCAN', `${formatted} 扫描 13 现金流池 + 4 算力池，锁定最优折价 ${firstProp.assetName}`, `${formatted} scanned 17 pools -> top arb ${firstProp.assetName}`);
+          pushAgentLog('A2A', `${formatted} ⇄ ${firstProp.counterparty} · 首次询价完成（${firstProp.priceLabel}），等待一键批准`, `${formatted} ⇄ ${firstProp.counterparty} · First quote ready (${firstProp.priceLabel})`);
+        }
+        state.notice = state.lang === 'zh'
+          ? `⚡ Twin「${formatted}」已觉醒并完成首轮全市场扫描，右侧已生成首笔实盘提案`
+          : `⚡ Twin "${formatted}" awakened — first live proposal ready`;
         state.noticeTone = 'ok';
         persistLocal();
         draw();
@@ -3281,9 +4430,102 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       draw();
     }
 
+    // V21 Lightweight 2.2s Live Telemetry Heartbeat (Targeted DOM Patch ONLY — zero full redraw, zero input blur)
+    const livePoolEvents = [
+      { stage: 'FILL', assetId: 'pingo.ai', textZh: 'Tokyo-Yield-Agent ⇄ Pool(pingo.ai) · A2A Buy $10,000 @ $923（折价 +141bps · 省 $19）', textEn: 'Tokyo-Yield-Agent ⇄ Pool(pingo.ai) · A2A Buy $10,000 @ $923 (+141bps)' },
+      { stage: 'RISK', assetId: 'phala-b300-fleet', textZh: 'Guard-Oracle · 核验 Phala 19/32 B300 在线 · Hillsboro 504kW · Loss Payee $12.5M ✓', textEn: 'Guard-Oracle · Phala 19/32 B300 · 504kW · Loss Payee $12.5M ✓' },
+      { stage: 'RFQ', assetId: 'sembly.ai', textZh: 'Seoul-Arb-Twin → Pool(sembly.ai) · 询价 $5,000 · AI 公允 $918 vs 盘口 $904 (+155bps)', textEn: 'Seoul-Arb-Twin → Pool(sembly.ai) · RFQ $5,000 · AI Fair $918 vs $904 (+155bps)' },
+      { stage: 'QUOTE', assetId: 'moltsets.com', textZh: 'Stripe 账本快照同步 (4s前) · MoltSets 退款 0.9% · P=qᵗ 重算零亏安全线 -30.6%', textEn: 'Stripe ledger synced (4s) · MoltSets refund 0.9% · Zero-loss floor -30.6%' },
+      { stage: 'FILL', assetId: 'gojiberry.ai', textZh: 'Cashflow-Twin-09 ⇄ Pool(gojiberry.ai) · A2A Buy $15,000 @ $914（20% 首损在位）', textEn: 'Cashflow-Twin-09 ⇄ Pool(gojiberry.ai) · A2A Buy $15,000 @ $914' },
+      { stage: 'RFQ', assetId: 'phala-rubin-nvl72', textZh: 'Rubin-Lease-Bot → Pool(NVL72) · 对比 70% 分成 vs 36 期月租 · 锁定残值 ≥40% 优选', textEn: 'Rubin-Lease-Bot → Pool(NVL72) · Profit-Share beats lease at residual ≥40%' },
+    ];
+    let liveCursor = 0;
+
+    function runLightweightTelemetryTick() {
+      if (document.hidden) return;
+      liveCursor = (liveCursor + 1) % livePoolEvents.length;
+      const ev = livePoolEvents[liveCursor];
+      const ts = nowClock();
+      const isZh = state.lang === 'zh';
+      const txt = isZh ? ev.textZh : ev.textEn;
+
+      state.liveActiveAgents = 308 + ((liveCursor * 5 + 3) % 14);
+      state.liveLatencyMs = 96 + ((liveCursor * 11 + 7) % 34);
+      state.liveFillsPerMin = 44 + ((liveCursor * 3) % 11);
+      state.livePipeStep = ((state.livePipeStep || 1) % 4) + 1;
+      state.networkFeed.unshift({ ts, stage: ev.stage, assetId: ev.assetId, textZh: ev.textZh, textEn: ev.textEn });
+      if (state.networkFeed.length > 12) state.networkFeed.length = 12;
+
+      const agEl = document.getElementById('v21LiveAgents');
+      if (agEl) agEl.textContent = String(state.liveActiveAgents);
+      const latEl = document.getElementById('v21LiveLatency');
+      if (latEl) latEl.textContent = `${state.liveLatencyMs}ms`;
+      const dLatEl = document.getElementById('v21DetailLatency');
+      if (dLatEl) dLatEl.textContent = `${state.liveLatencyMs}ms`;
+      const fpmEl = document.getElementById('v21LiveFpm');
+      if (fpmEl) fpmEl.textContent = String(state.liveFillsPerMin);
+      const wireEl = document.getElementById('v21LiveWire');
+      if (wireEl) wireEl.textContent = txt;
+
+      // Update guest 4-step pipeline + streaming feed without full redraw
+      const pipeEl = document.getElementById('v21GuestPipe');
+      if (pipeEl) {
+        const steps = pipeEl.querySelectorAll('.v19-pipe-step');
+        steps.forEach((s, idx) => s.classList.toggle('active', idx + 1 === state.livePipeStep));
+      }
+      const feedEl = document.getElementById('v21GuestFeed');
+      if (feedEl) {
+        feedEl.innerHTML = state.networkFeed
+          .slice(0, 4)
+          .map(
+            (row, i) => `
+          <div class="v18-log-row ${i === 0 ? 'is-fresh' : ''}" data-feed-asset="${esc(row.assetId || '')}">
+            <span class="num v18-log-ts">${esc(row.ts)}</span>
+            <span class="v18-log-stage is-${row.stage.toLowerCase()}">${esc(row.stage)}</span>
+            <span class="v18-log-txt">${esc(isZh ? row.textZh : row.textEn)}${i === 0 ? '<i class="v21-cursor"></i>' : ''}</span>
+          </div>`
+          )
+          .join('');
+      }
+
+      // Cross-highlight matching leaderboard row for 700ms!
+      const hitRow = root.querySelector(`[data-row-id="${ev.assetId}"]`);
+      if (hitRow) {
+        hitRow.classList.remove('is-a2a-ping');
+        void hitRow.offsetWidth;
+        hitRow.classList.add('is-a2a-ping');
+      }
+
+      // Level 2 Order Book subtle tick flash + asset radar pulse
+      const obRows = root.querySelectorAll('.v19-ob-row');
+      if (obRows.length >= 6) {
+        const pick = obRows[(liveCursor * 3) % obRows.length];
+        const cls = pick.classList.contains('is-bid') ? 'is-tick-buy' : 'is-tick-sell';
+        pick.classList.remove('is-tick-buy', 'is-tick-sell');
+        void pick.offsetWidth;
+        pick.classList.add(cls);
+      }
+      const detRadar = document.getElementById('v21DetailRadarStream');
+      const cur = currentAsset();
+      if (detRadar && cur) {
+        detRadar.querySelectorAll('.v21-cursor').forEach((el) => el.remove());
+        const basePx = cur.gpu ? 1000 : computePoolPricing(cur, state.stressRatio).buyPer1000;
+        const delta = (liveCursor % 3) - 1;
+        const freshHtml = `
+          <div class="v18-log-row is-fresh">
+            <span class="num v18-log-ts">${esc(ts)}</span>
+            <span class="v18-log-stage is-${ev.stage === 'FILL' ? 'buy' : 'a2a'}">${esc(ev.stage)}</span>
+            <span class="v18-log-txt">${liveCursor % 2 === 0 ? 'Tokyo-Yield-Agent' : 'Seoul-Arb-Twin'} ⇄ Pool(${esc(cur.code || cur.id)}) · <b class="num dir-buy">$${basePx + delta}</b> (${fmtCompact(cur.gpu ? 15000 : 5000)} · -${14 + (liveCursor % 9)}bps)<i class="v21-cursor"></i></span>
+          </div>`;
+        detRadar.insertAdjacentHTML('afterbegin', freshHtml);
+        while (detRadar.children.length > 4) detRadar.lastElementChild.remove();
+      }
+    }
+
     window.addEventListener('loka:session-change', loadIdentity);
     syncFromHash(true);
     loadIdentity();
     loadDiscovery();
+    setInterval(runLightweightTelemetryTick, 2400);
   }
 }
