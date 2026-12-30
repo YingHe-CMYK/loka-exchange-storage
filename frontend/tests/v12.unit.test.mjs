@@ -590,8 +590,8 @@ test('19. V19 Gated Agent Vault (Locked Until Registered), Lower Category Tabs &
   assert.ok(detailModel.includes('基本面与账本核验'));
 
   const ob = buildAssetOrderBook(stReg.projects[0], 1.0);
-  assert.equal(ob.asks.length, 8);
-  assert.equal(ob.bids.length, 8);
+  assert.equal(ob.asks.length, 10);
+  assert.equal(ob.bids.length, 10);
   assert.ok(ob.totalDepthUsd > 0);
   const sig = computeAiAssetSignal(stReg.projects[0], true);
   assert.ok(sig.score >= 72 && sig.score <= 97);
@@ -610,12 +610,13 @@ test('20. V20 Binance-Grade Level 2 Trading Terminal (K-Line OHLCV, Depth, 24H T
   assert.equal(tk.flow.rows.length, 3);
   assert.equal(tk.slippageRows.length, 4);
 
-  // Cashflow Level 2 renders Binance live ticker bar, K-line default chart, 8-level Order Book, 25-100% buttons & Money Flow workbench
+  // Cashflow Level 2 renders Binance live ticker bar, K-line default chart, 10-level Order Book, 25-100% buttons & Standard Money Flow workbench
   const cashHtml = renderV16App(stCash);
-  assert.ok(cashHtml.includes('标记 / 公允价') && cashHtml.includes('24H 最高') && cashHtml.includes('24H 最低') && cashHtml.includes('未平仓 / 池深度'));
+  assert.ok(cashHtml.includes('标记 / 模型估值') && cashHtml.includes('24H 最高') && cashHtml.includes('24H 最低') && cashHtml.includes('未平仓 / 池深度'));
   assert.ok(cashHtml.includes('K线图') && cashHtml.includes('深度图') && cashHtml.includes('MA(7)') && cashHtml.includes('MA(25)'));
   assert.ok(cashHtml.includes('15m') && cashHtml.includes('1H') && cashHtml.includes('4H') && cashHtml.includes('1D') && cashHtml.includes('1W'));
-  assert.ok(cashHtml.includes('24H 资金流向分析') && cashHtml.includes('交易冲击成本与滑点矩阵') && cashHtml.includes('Agent 成交占比 94.2%'));
+  assert.ok(cashHtml.includes('24H 资金流向（大单 / 中单 / 小单）') && cashHtml.includes('订单冲击成本与滑点估算（Order Book vs RFQ）'));
+  assert.ok(cashHtml.includes('大单 (≥$25K)') && cashHtml.includes('中单 ($5K–$25K)') && cashHtml.includes('小单 (&lt;$5K)'));
   assert.ok(cashHtml.includes('25%') && cashHtml.includes('50%') && cashHtml.includes('75%') && cashHtml.includes('100%'));
   assert.ok(cashHtml.includes('最大可买') && cashHtml.includes('预估滑点'));
 
@@ -626,15 +627,17 @@ test('20. V20 Binance-Grade Level 2 Trading Terminal (K-Line OHLCV, Depth, 24H T
   // GPU Compute Debt Level 2 ALSO uses full Binance trading terminal + Yield Model + Asset Info tab
   const gpuHtml = renderV16App(createInitialV16State({ tab: 'gpu', selectedId: 'phala-b300-fleet' }));
   assert.ok(gpuHtml.includes('B300 / USD') && gpuHtml.includes('收益/残值模型') && gpuHtml.includes('资产档案与风控证明'));
-  assert.ok(gpuHtml.includes('24H 资金流向分析') && gpuHtml.includes('盘口深度'));
+  assert.ok(gpuHtml.includes('24H 资金流向（大单 / 中单 / 小单）') && gpuHtml.includes('盘口深度'));
 });
 
-test('21. V21 True AI-Native Exchange (Glass Floor + Locked Vault, Quant Telemetry, AI K-Line Overlays, A2A Book & 3-Col Parity)', () => {
+test('21. V22 Institutional Terminology, Real-Data Guardrails & Zero-Gap Level 2 Layout Gate', () => {
   const stCash = createInitialV16State({ tab: 'cash', selectedId: '' });
   const pingo = stCash.projects.find((p) => p.domain === 'pingo.ai') || stCash.projects[0];
   const cfTel = computeCashflowAiTelemetry(pingo, 1.0);
   assert.ok(cfTel.fairPer1000 > cfTel.bookAskPer1000 && cfTel.basisBps > 0);
   assert.ok(cfTel.zeroLossDropPct > 20 && cfTel.haltDistancePct === 40);
+  assert.equal(cfTel.snapshotHash, undefined, 'Must not fabricate fake client-side sha256 hashes');
+  assert.equal(cfTel.heartbeatSec, undefined, 'Must not fabricate fake Stripe polling seconds');
 
   const phala = COMPUTE_POOLS[0];
   const gpuTel = computeGpuAiTelemetry(phala, 50);
@@ -642,22 +645,38 @@ test('21. V21 True AI-Native Exchange (Glass Floor + Locked Vault, Quant Telemet
   assert.equal(gpuTel.totalNodes, 32);
   assert.ok(gpuTel.rentalHedgePct > 50 && gpuTel.lossPayeeVerified === true);
 
-  // Homepage Unregistered = Glass Floor (Live A2A Floor) + Strictly Locked Personal Vault + Intent Synthesis
+  // Homepage Unregistered = Glass Floor + Strictly Locked Personal Vault + Standard Finance Copy
   const homeGuest = renderV16App(createInitialV16State({ tab: 'cash', selectedId: '', twinProfile: null }));
   assert.ok(homeGuest.includes('LIVE A2A EXCHANGE FLOOR') && homeGuest.includes('LOCKED · 未开放'));
-  assert.ok(homeGuest.includes('折价套利 ≥+60bps') && homeGuest.includes('AI 意图扫描'));
+  assert.ok(homeGuest.includes('折价池 P < 估值') && homeGuest.includes('筛选摘要'));
   assert.ok(homeGuest.includes('alpha.twin') && homeGuest.includes('yield.twin'));
 
-  // Level 2 Cashflow = Fixed readable pair PINGO / USD + AI K-line overlays + A2A Radar + PL/MM/TW Book + Split Route + A2A Workbench
+  // Level 2 Cashflow = Standard Finance & AI Terms ONLY, zero invented jargon or fake live telemetry
   const cashTerm = renderV16App(createInitialV16State({ tab: 'cash', selectedId: 'pingo.ai' }));
-  assert.ok(cashTerm.includes('PINGO / USD'), 'Cashflow pair must be readable PINGO / USD, not PI / USD');
-  assert.ok(cashTerm.includes('v21-detail-3col') && cashTerm.includes('本标的实时 A2A 博弈与核验流'));
-  assert.ok(cashTerm.includes('v21-fair-line') && cashTerm.includes('v21-guard-line') && cashTerm.includes('v21-pin-buy'));
-  assert.ok(cashTerm.includes('A2A 直连议价可省') && cashTerm.includes('A2A 智能拆单') && cashTerm.includes('A2A 博弈流'));
-  assert.ok(cashTerm.includes('最优价追单') && cashTerm.includes('冰山拆单') && cashTerm.includes('暗池优先'));
-  assert.equal(cashTerm.includes('dock-ledger'), false, 'Level 2 right dock must omit duplicate Zone D ledger for 3-col height parity');
+  assert.ok(cashTerm.includes('PINGO / USD'), 'Cashflow pair must be readable PINGO / USD');
+  assert.ok(cashTerm.includes('实时 RFQ 询价与成交流') && cashTerm.includes('定量定价与风控指标') && cashTerm.includes('v22-fact-mini-grid'));
+  assert.ok(cashTerm.includes('RFQ 询价路由预计省') && cashTerm.includes('智能路由 SOR') && cashTerm.includes('RFQ 询价记录'));
+  assert.ok(cashTerm.includes('市价优先') && cashTerm.includes('冰山拆单') && cashTerm.includes('RFQ 询价'));
+  assert.equal(cashTerm.includes('dock-ledger'), false, 'Level 2 right dock must omit duplicate Zone D ledger');
 
-  // Level 2 A2A Negotiations Workbench tab renders live negotiation rows
+  // Strict Anti-Invented-Jargon & Anti-Fabricated-Data Gate across Home + Level 2
+  const bannedFakeTerms = [
+    /自主\s*Agent\s*vs\s*池做市/,
+    /人工分层/,
+    /AI\s*实时量化因子脉搏/,
+    /本标的实时\s*A2A\s*博弈与核验流/,
+    /影子扫描捕获错价/,
+    /AI\s*意图扫描/,
+    /账本\/硬件心跳/,
+    /sha256:/i,
+    /Agent\s*成交占比\s*94\.2%/,
+  ];
+  for (const rx of bannedFakeTerms) {
+    assert.equal(homeGuest.match(rx), null, `Invented/fake term leaked in Homepage: ${rx}`);
+    assert.equal(cashTerm.match(rx), null, `Invented/fake term leaked in Level 2: ${rx}`);
+  }
+
+  // Level 2 RFQ Quotes Workbench tab renders clean rows
   const a2aTabHtml = renderV16App(createInitialV16State({ tab: 'cash', selectedId: 'pingo.ai', bottomTab: 'a2a' }));
-  assert.ok(a2aTabHtml.includes('Tokyo-Yield-Agent') && a2aTabHtml.includes('跟单参数'));
+  assert.ok(a2aTabHtml.includes('Tokyo-Yield') && a2aTabHtml.includes('带入报价'));
 });

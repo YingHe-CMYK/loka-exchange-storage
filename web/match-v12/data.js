@@ -1199,32 +1199,23 @@ export function buildOrdersCsv(orders) {
 }
 
 /**
- * V21 AI-Native Quant Telemetry for Verified Cashflow Pools
- * Surfaces live ledger attestation, P=q^t fair-value arbitrage bps, zero-loss drop & -40% halt margin
+ * V22 Quantitative Pricing & Risk Metrics for Verified Cashflow Pools
+ * Strictly derived from verified MRR, P=q^t pricing model, 20% first-loss buffer & -40% circuit breaker
  */
 export function computeCashflowAiTelemetry(company, stressRatio = 1.0) {
   const pr = computePoolPricing(company, stressRatio);
   const ratio = clamp(Number.isFinite(Number(stressRatio)) ? Number(stressRatio) : 1.0, 0.5, 1.5);
   const spark = Array.isArray(company?.spark) && company.spark.length >= 2 ? company.spark : [100, 104, 108];
   const momPct = Number((((spark[spark.length - 1] - spark[0]) / Math.max(1, spark[0])) * 100).toFixed(1));
-  const seed = Array.from(String(company?.domain || company?.id || company?.name || 'loka')).reduce(
-    (h, c) => (h * 33 + c.charCodeAt(0)) >>> 0,
-    5381
-  );
 
-  const refundRatePct = Number((0.7 + (seed % 14) * 0.1).toFixed(1));
-  const payoutMatchPct = Number((97.8 + (seed % 17) * 0.1).toFixed(1));
-  const heartbeatSec = 4 + (seed % 11);
-  const snapshotHash = seed.toString(16).padStart(8, '0').slice(0, 8);
-
-  // Fair intrinsic value per $1K: P=q^t baseline adjusted by live growth & ledger verification quality
-  const qualityAdj =
+  // Model valuation per $1K face value: P=q^t baseline adjusted by disclosed revenue growth & scale
+  const modelAdj =
     pr.riskState === 'AI_RISK_PAUSE'
       ? -18
       : pr.riskState === 'WATCH'
         ? -4
-        : Math.round(clamp(4 + Math.max(0, momPct) * 0.55 + ((company?.mrr || 0) >= 80000 ? 5 : 2) - refundRatePct * 1.4, 3, 20));
-  const fairPer1000 = clamp(pr.buyPer1000 + qualityAdj, 510, 995);
+        : Math.round(clamp(4 + Math.max(0, momPct) * 0.55 + ((company?.mrr || 0) >= 80000 ? 5 : 2), 3, 20));
+  const fairPer1000 = clamp(pr.buyPer1000 + modelAdj, 510, 995);
   const basisBps = pr.buyPer1000 > 0 ? Math.round(((fairPer1000 - pr.buyPer1000) / pr.buyPer1000) * 10000) : 0;
   const isArb = basisBps >= 60 && pr.riskState === 'NORMAL';
 
@@ -1233,6 +1224,7 @@ export function computeCashflowAiTelemetry(company, stressRatio = 1.0) {
   const haltDistancePct = Math.max(0, Math.round((ratio - 0.6) * 100));
   const dropPct = Math.max(0, Math.round((1 - ratio) * 100));
   const bufferRemainPct = clamp(Math.round(((20 - Math.min(20, dropPct)) / 20) * 100), 0, 100);
+  const spreadPct = pr.buyPer1000 > 0 ? Number((((pr.buyPer1000 - pr.sellPer1000) / pr.buyPer1000) * 100).toFixed(2)) : 0;
   const agentBuyPct = pr.riskState === 'AI_RISK_PAUSE' ? 18 : clamp(Math.round(56 + basisBps * 0.13 + (momPct > 5 ? 7 : 0)), 44, 89);
   const rfqDiscountBps = clamp(Math.round(12 + Math.max(0, basisBps) * 0.09), 10, 34);
 
@@ -1245,10 +1237,7 @@ export function computeCashflowAiTelemetry(company, stressRatio = 1.0) {
     zeroLossDropPct,
     haltDistancePct,
     bufferRemainPct,
-    refundRatePct,
-    payoutMatchPct,
-    heartbeatSec,
-    snapshotHash,
+    spreadPct,
     momPct,
     agentBuyPct,
     rfqDiscountBps,

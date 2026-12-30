@@ -577,8 +577,6 @@ export function computeGpuAiTelemetry(pool, residualPct = 50) {
     collateralRatioPct,
     agentBuyPct,
     rfqDiscountBps,
-    powerStatus: 'NORMAL',
     lossPayeeVerified: Boolean(pool?.insurance?.propertyLimitUsd > 0),
-    heartbeatSec: pool?.listingTier === 'verified' ? 5 : 9,
   };
 }
