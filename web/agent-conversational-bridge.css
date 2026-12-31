@@ -527,3 +527,584 @@ body > header > nav button#acbAccount.acb-header-signin:hover {
   #app .match-agent .acb-nav-strip :is(button, a).acb-pill-btn { min-height: 34px; padding-inline: 10px; }
   #app .match-agent .acb-fields :is(input,select) { font-size: 16px; }
 }
+
+/* ============================================================================
+   TrustMRR.com 1:1 Visual Alignment (Homepage + Header + Browse Cards + Top 50)
+   Preserves the signature AI Matching Dialog Box intact.
+   ============================================================================ */
+body {
+  background: #f7f7f7 !important;
+  color: #171717 !important;
+}
+body > header {
+  position: sticky !important;
+  top: 0 !important;
+  z-index: 40 !important;
+  background: rgba(247, 247, 247, 0.92) !important;
+  backdrop-filter: blur(10px) !important;
+  border-bottom: 1px solid #e5e5e5 !important;
+}
+body > header > nav {
+  max-width: 1120px !important;
+  margin: 0 auto !important;
+  min-height: 64px !important;
+  padding: 0 20px !important;
+  display: flex !important;
+  align-items: center !important;
+  gap: 18px !important;
+}
+body > header > nav .navlinks {
+  display: none !important;
+}
+body > header > nav .tm-header-menu {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 8px;
+}
+body > header > nav .tm-header-menu a {
+  padding: 6px 11px;
+  border-radius: 7px;
+  font-size: 14px;
+  font-weight: 500;
+  color: #525252;
+  text-decoration: none;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+body > header > nav .tm-header-menu a:hover {
+  background: #ebebeb;
+  color: #171717;
+  text-decoration: none;
+}
+body > header > nav button#acbAccount.acb-header-signin {
+  margin-left: auto !important;
+  border-radius: 8px !important;
+  padding: 7px 14px !important;
+  min-height: 36px !important;
+  font-size: 13.5px !important;
+  font-weight: 600 !important;
+  background: #ffffff !important;
+  color: #171717 !important;
+  border: 1px solid #dcdcdc !important;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04) !important;
+}
+body > header > nav button#acbAccount.acb-header-signin:hover {
+  background: #f2f2f2 !important;
+  border-color: #c8c8c8 !important;
+}
+
+/* Main frame & Hero aligned to TrustMRR rhythm */
+main#app {
+  max-width: 1120px !important;
+  margin: 0 auto !important;
+  padding: 0 20px 64px !important;
+  box-sizing: border-box !important;
+}
+#app .exchange-cover.rank-cover {
+  background: transparent !important;
+  border: 0 !important;
+  padding: 34px 0 14px !important;
+  margin: 0 !important;
+}
+#app .market-intro {
+  text-align: center !important;
+  max-width: 760px !important;
+  margin: 0 auto 22px !important;
+}
+#app .tm-live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: #ececec;
+  color: #404040;
+  font-size: 12.5px;
+  font-weight: 500;
+  margin-bottom: 16px;
+  font-variant-numeric: tabular-nums;
+}
+#app .tm-live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #16a34a;
+  display: inline-block;
+}
+#app .market-intro h1 {
+  font-size: clamp(32px, 4.6vw, 48px) !important;
+  line-height: 1.08 !important;
+  font-weight: 700 !important;
+  letter-spacing: -0.03em !important;
+  color: #171717 !important;
+  margin: 0 0 12px !important;
+}
+#app .market-intro p {
+  font-size: 15.5px !important;
+  line-height: 1.55 !important;
+  color: #525252 !important;
+  max-width: 600px !important;
+  margin: 0 auto !important;
+}
+
+/* TrustMRR Hero Search + + Add startup row right below AI dialog */
+#app .tm-hero-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  max-width: 560px;
+  margin: 18px auto 0;
+  flex-wrap: wrap;
+}
+#app .tm-hero-search {
+  flex: 1 1 320px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 42px;
+  padding: 0 14px;
+  border-radius: 8px;
+  background: #ffffff;
+  border: 1px solid #dcdcdc;
+  color: #737373;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+}
+#app .tm-hero-search:focus-within {
+  border-color: #171717;
+  box-shadow: 0 0 0 3px rgba(23, 23, 23, 0.08);
+}
+#app .tm-hero-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0 !important;
+  outline: 0 !important;
+  background: transparent !important;
+  font-size: 14px !important;
+  color: #171717 !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  box-shadow: none !important;
+}
+#app .tm-sell-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 42px;
+  padding: 0 18px;
+  border-radius: 8px;
+  background: #171717;
+  color: #ffffff !important;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none !important;
+  white-space: nowrap;
+  transition: opacity 120ms ease;
+}
+#app .tm-sell-cta:hover {
+  opacity: 0.88;
+}
+
+/* Hide redundant old text nav strip on homepage (header + hero bar already cover it cleanly) */
+#app .market-nav {
+  display: none !important;
+}
+
+/* Section 1: TrustMRR "Browse startups with verified revenue" cards grid */
+#app .tm-browse-section {
+  display: block !important;
+  margin: 34px 0 40px !important;
+  padding: 0 !important;
+  background: transparent !important;
+  border: 0 !important;
+  grid-template-columns: none !important;
+}
+#app .tm-sec-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+#app .tm-sec-head h2 {
+  font-size: 22px !important;
+  font-weight: 700 !important;
+  letter-spacing: -0.02em !important;
+  color: #171717 !important;
+  margin: 0 0 4px !important;
+}
+#app .tm-sec-head p {
+  font-size: 13.5px !important;
+  color: #6b7280 !important;
+  margin: 0 !important;
+}
+#app .tm-outline-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 8px;
+  background: #ffffff;
+  border: 1px solid #dcdcdc;
+  color: #171717 !important;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none !important;
+  white-space: nowrap;
+}
+#app .tm-outline-btn:hover {
+  background: #f2f2f2;
+}
+#app .tm-cat-strip {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 10px;
+  background: #ebebeb;
+  margin-bottom: 18px;
+}
+#app .tm-cat-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 7px;
+  border: 0;
+  background: transparent;
+  color: #525252;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+#app .tm-cat-pill span {
+  font-size: 11.5px;
+  color: #8a8a8a;
+  font-variant-numeric: tabular-nums;
+}
+#app .tm-cat-pill.is-active {
+  background: #ffffff;
+  color: #171717;
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+#app .tm-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+#app .tm-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 12px;
+  border: 1px solid #e5e5e5;
+  background: #ffffff;
+  color: #171717 !important;
+  text-decoration: none !important;
+  transition: border-color 140ms ease, transform 140ms ease, box-shadow 140ms ease;
+}
+#app .tm-card.tm-tint-0 { background: #ffffff; }
+#app .tm-card.tm-tint-1 { background: #f2fbf6; border-color: #dcf2e5; }
+#app .tm-card.tm-tint-2 { background: #f2f8ff; border-color: #dcebfa; }
+#app .tm-card.tm-tint-3 { background: #faf5ff; border-color: #eadcf8; }
+#app .tm-card.tm-tint-4 { background: #fffbf0; border-color: #f3e6c4; }
+#app .tm-card.tm-tint-5 { background: #fff5f5; border-color: #f5dada; }
+#app .tm-card:hover {
+  border-color: #a3a3a3;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05);
+  transform: translateY(-1px);
+}
+#app .tm-card-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+#app .tm-card-title {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+#app .tm-card-title strong {
+  font-size: 15.5px;
+  font-weight: 700;
+  color: #171717;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#app .tm-cat-badge {
+  align-self: flex-start;
+  font-size: 11px;
+  font-weight: 500;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(23, 23, 23, 0.06);
+  color: #404040;
+}
+#app .tm-sale-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #fef3c7;
+  color: #92400e;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  vertical-align: middle;
+}
+#app .tm-card-desc {
+  font-size: 13px;
+  line-height: 1.5;
+  color: #525252;
+  margin: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  min-height: 39px;
+}
+#app .tm-card-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(23, 23, 23, 0.08);
+}
+#app .tm-card-metrics small {
+  display: block;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: #737373;
+  margin-bottom: 3px;
+}
+#app .tm-card-metrics b {
+  font-size: 14px;
+  font-weight: 700;
+  color: #171717;
+  font-variant-numeric: tabular-nums;
+}
+#app .tm-inline-cats {
+  margin-top: 16px;
+  text-align: center;
+  font-size: 12.5px;
+  color: #737373;
+  line-height: 1.8;
+}
+#app .tm-inline-cats button {
+  background: transparent;
+  border: 0;
+  padding: 0 2px;
+  color: #525252;
+  font: inherit;
+  text-decoration: underline;
+  text-decoration-color: #d4d4d4;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+#app .tm-inline-cats button:hover {
+  color: #171717;
+  text-decoration-color: #171717;
+}
+
+/* Section 2: TrustMRR "Top startups" Leaderboard Table Card */
+#app .ranking-panel {
+  background: transparent !important;
+  border: 0 !important;
+  padding: 0 !important;
+  margin-top: 10px !important;
+}
+#app .ranking-panel .bar {
+  margin-bottom: 12px !important;
+}
+#app .ranking-panel #leaderboard {
+  font-size: 22px !important;
+  font-weight: 700 !important;
+  letter-spacing: -0.02em !important;
+  color: #171717 !important;
+}
+#app .ranking-panel .market-tabs {
+  display: inline-flex !important;
+  width: fit-content !important;
+  justify-self: start !important;
+  gap: 3px !important;
+  padding: 4px !important;
+  border-radius: 10px !important;
+  background: #ebebeb !important;
+  border: 0 !important;
+}
+#app .ranking-panel .market-tabs button {
+  border: 0 !important;
+  border-radius: 7px !important;
+  padding: 6px 12px !important;
+  font-size: 13px !important;
+  font-weight: 500 !important;
+  background: transparent !important;
+  color: #525252 !important;
+  box-shadow: none !important;
+}
+#app .ranking-panel .market-tabs button[aria-pressed="true"] {
+  background: #ffffff !important;
+  color: #171717 !important;
+  font-weight: 600 !important;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06) !important;
+}
+#app .ranking-panel select {
+  background: #ffffff !important;
+  border: 1px solid #dcdcdc !important;
+  border-radius: 8px !important;
+  height: 36px !important;
+  padding: 0 10px !important;
+  font-size: 13px !important;
+  color: #171717 !important;
+}
+#app .ranking-panel .table {
+  background: #ffffff !important;
+  border: 1px solid #e5e5e5 !important;
+  border-radius: 12px !important;
+  overflow: hidden !important;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03) !important;
+}
+#app .ranking-panel table {
+  width: 100% !important;
+  border-collapse: collapse !important;
+  background: #ffffff !important;
+}
+#app .ranking-panel thead th {
+  background: #fafafa !important;
+  border-bottom: 1px solid #e5e5e5 !important;
+  padding: 11px 14px !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  color: #737373 !important;
+  text-transform: none !important;
+}
+#app .ranking-panel tbody td {
+  padding: 13px 14px !important;
+  border-bottom: 1px solid #f0f0f0 !important;
+  vertical-align: middle !important;
+  font-size: 14px !important;
+  color: #171717 !important;
+}
+#app .ranking-panel tbody tr:hover td {
+  background: #fafafa !important;
+}
+#app .tm-rank-td {
+  width: 44px;
+  text-align: center !important;
+  font-variant-numeric: tabular-nums;
+  color: #737373 !important;
+  font-weight: 500;
+}
+#app .tm-medal {
+  font-size: 17px;
+  line-height: 1;
+}
+#app .tm-startup-link {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 10px !important;
+  text-decoration: none !important;
+  color: #171717 !important;
+}
+#app .tm-startup-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+#app .tm-startup-name {
+  font-weight: 650;
+  font-size: 14.5px;
+  color: #171717;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+#app .tm-startup-meta .rank-category {
+  font-size: 12.5px !important;
+  color: #737373 !important;
+  display: block !important;
+  max-width: 300px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#app .tm-mrr-td {
+  font-weight: 700 !important;
+  font-variant-numeric: tabular-nums !important;
+}
+#app .tm-mrr-td .rank-disclosure-date {
+  font-weight: 400 !important;
+  font-size: 11.5px !important;
+  color: #8a8a8a !important;
+}
+#app .tm-growth-td a,
+#app .tm-mrr-td a {
+  text-decoration: none !important;
+  color: inherit !important;
+}
+#app .tm-growth-td a:hover,
+#app .tm-mrr-td a:hover {
+  text-decoration: underline !important;
+}
+#app .tm-up {
+  color: #16a34a !important;
+  font-weight: 600 !important;
+  font-variant-numeric: tabular-nums !important;
+}
+#app .tm-down {
+  color: #dc2626 !important;
+  font-weight: 600 !important;
+  font-variant-numeric: tabular-nums !important;
+}
+#app .tm-muted {
+  color: #a3a3a3 !important;
+}
+
+/* Clean TrustMRR Multi-Column Footer */
+#app .home-foot {
+  margin-top: 48px !important;
+  padding-top: 32px !important;
+  border-top: 1px solid #e5e5e5 !important;
+  background: transparent !important;
+}
+#app .home-foot h3 {
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  color: #171717 !important;
+  margin-bottom: 10px !important;
+}
+#app .home-foot a {
+  font-size: 13px !important;
+  color: #6b7280 !important;
+  text-decoration: none !important;
+}
+#app .home-foot a:hover {
+  color: #171717 !important;
+}
+
+@media (max-width: 900px) {
+  #app .tm-cards-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 640px) {
+  #app .tm-cards-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  body > header > nav .tm-header-menu {
+    display: none;
+  }
+}

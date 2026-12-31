@@ -64,7 +64,7 @@ function marketRankRow(project,value,number) {
  const company='<a class="name" href="'+url+'">'+companyLogo(project)+esc(project.name)+'</a><small class="rank-category">'+esc(project.category||'')+'</small><time class="rank-mobile-value-date" datetime="'+esc(value.displayDate)+'">'+esc(value.displayDate)+'</time>';
  return '<tr><td>'+number+'</td><td>'+company+'</td><td class="value-type">'+esc(value.label)+'</td><td class="value-date"><time datetime="'+esc(value.displayDate)+'">'+esc(value.displayDate)+'</time></td>'+rankValuationCell(project,value)+'</tr>';
 }
-function home(){app.innerHTML='<div class="exchange-cover rank-cover"><div><section class="market-intro"><h1>AI-Native Cash Flow Exchange</h1><p>Founders raise capital by showing how their companies earn revenue, and institutional investors can review the underlying records and financing terms, then apply to invest. <a href="#cashflow-market">View open rounds →</a></p></section><form class="market-search" role="search"><a href="#add-startup"><span aria-hidden="true">＋</span> Add startup</a></form></div></div><div class="market-nav"><a class="market-buy-sell" href="#acquire">Buy/sell</a><a href="#buyer-search">My searches</a><a class="institution-link" href="/investor.html">Institutional investing</a><a href="#stats">Stats</a><a href="#dashboard">Dashboard</a></div><section><div class="bar"><h2 id="leaderboard">Revenue leaderboard</h2><div><input id="query" aria-label="Search companies" placeholder="Search companies"><select id="filter" aria-label="Round status"><option>All companies</option><option>Open rounds</option></select><select aria-label="Rank companies by" id="ranking"><option value="mrr">Highest MRR</option><option value="growth">Fastest monthly growth</option><option value="allocation">Largest open allocation</option></select></div></div><div class="table"><table><thead><tr><th>#</th><th>Company</th><th>Founder</th><th title="Monthly recurring revenue in USD">MRR</th><th class="rank-valuation" title="Sort by valuation">Valuation</th><th>MoM growth</th><th>Open allocation</th></tr></thead><tbody id="body"></tbody></table></div></section><section id="publicInventory" hidden><div data-sales></div></section>';const rounds=app.lastElementChild,board=app.querySelector('#leaderboard').closest('section'),nav=app.querySelector('.market-nav');nav.after(board,rounds);board.classList.add('ranking-panel');
+function home(){app.innerHTML='<div class="exchange-cover rank-cover"><div><section class="market-intro"><div class="tm-live-pill"><span class="tm-live-dot" aria-hidden="true"></span><span id="tmLiveCount">Verified startup revenue · Never self-reported</span></div><h1>AI-Native Cash Flow Exchange</h1><p>Verified SaaS, AI, and digital startups. Revenue, MRR, and growth come from real records — never self-reported.</p></section><form class="market-search" role="search"><a href="#add-startup"><span aria-hidden="true">＋</span> Add startup</a></form><div class="tm-hero-bar"><label class="tm-hero-search"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="tmHeroSearch" type="search" aria-label="Search startups by name, market or MRR" placeholder="Search by name, market or MRR"></label><a class="tm-sell-cta" href="#add-startup">+ Add startup</a></div></div></div><div class="market-nav"><a class="market-buy-sell" href="#acquire">Buy/sell</a><a href="#buyer-search">My searches</a><a class="institution-link" href="/investor.html">Institutional investing</a><a href="#stats">Stats</a><a href="#dashboard">Dashboard</a></div><section><div class="bar"><h2 id="leaderboard">Top startups</h2><div><input id="query" aria-label="Search companies" placeholder="Search companies"><select id="filter" aria-label="Round status"><option>All companies</option><option>Open rounds</option></select><select aria-label="Rank companies by" id="ranking"><option value="mrr">Highest MRR</option><option value="growth">Fastest monthly growth</option><option value="allocation">Largest open allocation</option></select></div></div><div class="table"><table><thead><tr><th>#</th><th>Startup</th><th>Founder</th><th title="Monthly recurring revenue in USD">MRR</th><th class="rank-valuation" title="Sort by valuation">Valuation</th><th>MoM Growth</th><th>Open allocation</th></tr></thead><tbody id="body"></tbody></table></div></section><section id="publicInventory" hidden><div data-sales></div></section>';const rounds=app.lastElementChild,board=app.querySelector('#leaderboard').closest('section'),nav=app.querySelector('.market-nav');nav.after(board,rounds);board.classList.add('ranking-panel');
  // Several legacy wrappers render synchronously at startup. Only fetch for the surviving view.
  let activeRounds=null;
  queueMicrotask(async()=>{
@@ -94,12 +94,44 @@ function home(){app.innerHTML='<div class="exchange-cover rank-cover"><div><sect
  const restored=history.state?.lokaLeaderboard || savedLeaderboard;
  const rankNote=document.createElement('p');rankNote.className='rank-model-note';
  board.querySelector('.bar').after(rankNote);
- const overview=document.createElement('div');overview.className='market-highlights';overview.setAttribute('aria-label','Market highlights');board.before(overview);
+ const overview=document.createElement('section');overview.className='market-highlights tm-browse-section';overview.setAttribute('aria-label','Browse startups with verified revenue');board.before(overview);
+ let activeBrowseCat='All';
+ const compactMoney=n=>{if(!Number.isFinite(n))return '—';if(n>=1e6)return '$'+(n/1e6).toFixed(2).replace(/\.?0+$/,'')+'M';if(n>=1e3)return '$'+(n/1e3).toFixed(n>=1e4?0:1).replace(/\.0$/,'')+'k';return '$'+Math.round(n);};
  function highlights(data){
-  const ranked=field=>data.filter(p=>Number.isFinite(p[field])).sort((a,b)=>b[field]-a[field]||a.name.localeCompare(b.name));
-  const groups=[['Top MRR','mrr',ranked('mrr')],['New projects','new',data],['Top gainers','growth',ranked('growth')]];
-  overview.innerHTML=groups.map(([label,key,projects])=>'<article data-highlight="'+key+'"><div class="highlight-title"><strong>'+label+'</strong>'+(key==='new'?'<a href="#new-projects">More ↗</a>':'<button type="button" data-jump="'+key+'">More →</button>')+'</div>'+projects.slice(0,3).map((p,index)=>'<a class="highlight-row" href="#company/'+encodeURIComponent(p.domain)+'"><span class="project-label">'+(key==='mrr'?'<small class="rank-no">'+(index+1)+'</small>':'')+companyLogo(p)+'<span>'+esc(p.name)+'</span></span><b>'+ (key==='new'?esc(new Intl.DateTimeFormat('en-GB',{month:'short',day:'numeric',timeZone:'Asia/Shanghai'}).format(new Date(p.added_at))):key==='mrr'?new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:0}).format(p.mrr):((p.growth>0?'+':'')+p.growth+'%'))+'</b></a>').join('')+'</article>').join('');
-  overview.querySelectorAll('[data-jump]').forEach(b=>b.onclick=()=>{board.querySelector('[data-rank="'+b.dataset.jump+'"]').click();board.scrollIntoView({block:'start'})})
+  const liveCount=document.getElementById('tmLiveCount');
+  const verifiedTotal=data.filter(p=>Number.isFinite(p.mrr)).length;
+  if(liveCount)liveCount.textContent=data.length.toLocaleString('en-US')+' startups tracked · '+verifiedTotal+' with verified revenue';
+  const catCounts=new Map();
+  for(const p of data){if(p.category)catCounts.set(p.category,(catCounts.get(p.category)||0)+1);}
+  const topCats=[...catCounts.entries()].sort((a,b)=>b[1]-a[1]).slice(0,6);
+  const withRev=data.filter(p=>Number.isFinite(p.mrr)).sort((a,b)=>b.mrr-a.mrr||a.name.localeCompare(b.name));
+  const pool=activeBrowseCat==='All'?withRev:data.filter(p=>p.category===activeBrowseCat).sort((a,b)=>(b.mrr||0)-(a.mrr||0));
+  const cards=pool.slice(0,6);
+  const tints=['tm-tint-0','tm-tint-1','tm-tint-2','tm-tint-3','tm-tint-4','tm-tint-5'];
+  overview.innerHTML=
+    '<div class="tm-sec-head"><div><h2>Browse startups with verified revenue</h2><p>Revenue, MRR and growth come straight from payment and verified public disclosures.</p></div><a class="tm-outline-btn" href="#acquire">View all '+data.length+' startups →</a></div>'+
+    '<div class="tm-cat-strip" role="tablist">'+
+      '<button type="button" class="tm-cat-pill'+(activeBrowseCat==='All'?' is-active':'')+'" data-tm-cat="All">All <span>'+data.length+'</span></button>'+
+      topCats.map(([c,n])=>'<button type="button" class="tm-cat-pill'+(activeBrowseCat===c?' is-active':'')+'" data-tm-cat="'+esc(c)+'">'+esc(c)+' <span>'+n+'</span></button>').join('')+
+    '</div>'+
+    '<div class="tm-cards-grid">'+
+      cards.map((p,i)=>{
+        const val=valuations.get(p.domain);
+        const growthHtml=Number.isFinite(p.growth)?'<span class="'+(p.growth>=0?'tm-up':'tm-down')+'">'+(p.growth>=0?'↑ ':'↓ ')+Math.abs(p.growth)+'%</span>':'<span class="tm-muted">—</span>';
+        const desc=p.description||p.category||'Verified revenue profile';
+        return '<a class="tm-card '+tints[i%tints.length]+'" href="#company/'+encodeURIComponent(p.domain)+'">'+
+          '<div class="tm-card-head">'+companyLogo(p)+'<div class="tm-card-title"><strong>'+esc(p.name)+'</strong>'+(p.category?'<span class="tm-cat-badge">'+esc(p.category)+'</span>':'')+'</div>'+(openValuations.has(p.domain)?'<span class="tm-sale-badge">OPEN</span>':'')+'</div>'+
+          '<p class="tm-card-desc">'+esc(desc)+'</p>'+
+          '<div class="tm-card-metrics">'+
+            '<div><small>MRR</small><b>'+(Number.isFinite(p.mrr)?compactMoney(p.mrr):'—')+'</b></div>'+
+            '<div><small>VALUATION</small><b>'+(val&&Number.isFinite(val.amount)?compactMoney(val.amount):'—')+'</b></div>'+
+            '<div><small>MOM GROWTH</small><b>'+growthHtml+'</b></div>'+
+          '</div>'+
+        '</a>';
+      }).join('')+
+    '</div>'+
+    '<div class="tm-inline-cats"><span>Browse by category:</span> '+topCats.map(([c])=>'<button type="button" data-tm-cat="'+esc(c)+'">'+esc(c)+'</button>').join(' · ')+'</div>';
+  overview.querySelectorAll('[data-tm-cat]').forEach(btn=>btn.onclick=()=>{activeBrowseCat=btn.dataset.tmCat;highlights(real);});
  }
  const yearFilter=document.createElement('select');
  yearFilter.setAttribute('aria-label','MRR disclosure year');
@@ -141,6 +173,11 @@ function home(){app.innerHTML='<div class="exchange-cover rank-cover"><div><sect
  const searchForm=app.querySelector('.market-search');
  searchForm.prepend(query);query.type='search';query.placeholder='Search companies, founders or categories';
  searchForm.onsubmit=e=>{e.preventDefault();board.scrollIntoView({block:'start'})};
+ const heroSearch=app.querySelector('#tmHeroSearch');
+ if(heroSearch){
+  heroSearch.oninput=()=>{query.value=heroSearch.value;paint();};
+  heroSearch.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();query.value=heroSearch.value;paint();board.scrollIntoView({behavior:'smooth',block:'start'});}};
+ }
  window.LokaMatching?.mount(searchForm,board,nav,projectsRequest);
 
  for(const [index,field] of [[1,'name'],[3,'mrr'],[4,'valuation'],[5,'growth'],[6,'allocation']]){
@@ -175,7 +212,7 @@ function home(){app.innerHTML='<div class="exchange-cover rank-cover"><div><sect
  const view=[ranking.value,direction,query.value,filter.selectedIndex,yearFilter.value,coverageFilter?.selected].join('|');
  if(ready){if(lastView&&lastView!==view)page=0;lastView=view}
  pager.hidden=true;
- const metric=ranking.value;yearFilter.hidden=metric!=='mrr'||!!filter.selectedIndex;for(const tab of tabs.querySelectorAll('[data-rank]'))tab.setAttribute('aria-pressed',String(tab.dataset.rank===metric)); document.getElementById('leaderboard').textContent={name:'Company directory',mrr:'Revenue leaderboard',growth:'Growth leaderboard',allocation:'Allocation leaderboard',valuation:'Valuation leaderboard'}[metric];
+ const metric=ranking.value;yearFilter.hidden=metric!=='mrr'||!!filter.selectedIndex;for(const tab of tabs.querySelectorAll('[data-rank]'))tab.setAttribute('aria-pressed',String(tab.dataset.rank===metric)); document.getElementById('leaderboard').textContent={name:'All startups',mrr:'Top startups',growth:'Fastest growing startups',allocation:'Open allocations',valuation:'Startup valuations'}[metric];
  const usesDirectory=usesCompanyDirectory();
  board.dataset.ranking=metric;board.dataset.disclosures=String(usesDirectory);
  const desiredHead=metric==='valuation'?valuationHead:revenueHead;
@@ -213,17 +250,22 @@ function home(){app.innerHTML='<div class="exchange-cover rank-cover"><div><sect
    pager.querySelector('span').textContent=(start+1)+'–'+Math.min(start+size,matches.length)+' of '+matches.length+' companies';
    body.innerHTML=matches.slice(start,start+size).map((p,i)=>{
     if(metric==='valuation')return marketRankRow(p,valuations.get(p.domain),start+i+1);
+    const rankNum=start+i+1;
+    const rankCell=rankNum===1?'<span class="tm-medal" aria-label="Rank 1">🥇</span>':rankNum===2?'<span class="tm-medal" aria-label="Rank 2">🥈</span>':rankNum===3?'<span class="tm-medal" aria-label="Rank 3">🥉</span>':rankNum;
     const url='#company/'+encodeURIComponent(p.domain);
     const source=p.metric_source&&/^https?:\/\//i.test(p.metric_source)?esc(p.metric_source):'';
     const evidence=(text)=>source?'<a href="'+source+'" target="_blank" rel="noopener">'+text+'</a>':text;
     const owner=p.founder?esc(p.founder):'—';
     const founder=p.founder_source?'<a href="'+esc(p.founder_source)+'" target="_blank" rel="noopener">'+founderFaces(p)+owner+'</a>':owner;
-    const company='<a class="name" href="'+url+'">'+companyLogo(p)+esc(p.name)+'</a><br><small class="rank-category">'+esc(p.category)+'</small>'+(p.founder?'<small class="rank-mobile-founder">'+owner+'</small>':'');
-    const growth=Number.isFinite(p.growth)?(p.growth>0?'+':'')+esc(p.growth)+'%':'';
+    const openBadge=openValuations.has(p.domain)?' <span class="tm-sale-badge">OPEN</span>':'';
+    const subline=esc((p.description||p.category||'').slice(0,68));
+    const company='<a class="name tm-startup-link" href="'+url+'">'+companyLogo(p)+'<span class="tm-startup-meta"><span class="tm-startup-name">'+esc(p.name)+openBadge+'</span><small class="rank-category">'+subline+'</small></span></a>'+(p.founder?'<small class="rank-mobile-founder">'+owner+'</small>':'');
+    const growthVal=Number.isFinite(p.growth)?'<span class="'+(p.growth>=0?'tm-up':'tm-down')+'">'+(p.growth>=0?'↑ ':'↓ ')+Math.abs(p.growth)+'%</span>':'';
+    const growthRaw=Number.isFinite(p.growth)?(p.growth>0?'+':'')+esc(p.growth)+'%':'';
     const reported=Number.isFinite(p.mrr)?evidence(rankRevenueUSD.format(p.mrr))+'<br><small class="rank-disclosure-date">'+esc(p.metric_date?.slice(0,10)||'Date unavailable')+'<span class="rank-source-kind"> · '+esc(p.metric_basis||'Revenue source')+'</span></small>':'Not disclosed';
-    const mrr=reported+(growth?'<small class="rank-mobile-growth">'+growth+' growth</small>':'');
+    const mrr=reported+(growthRaw?'<small class="rank-mobile-growth">'+growthRaw+' growth</small>':'');
     const growthPeriod=esc(p.growth_period||'');
-    return '<tr><td>'+(start+i+1)+'</td><td>'+company+'</td><td>'+founder+'</td><td>'+mrr+'</td>'+rankValuationCell(p,valuations.get(p.domain))+'<td>'+(growth?evidence(growth)+(growthPeriod?'<br><small class="rank-growth-period" title="'+growthPeriod+'">'+growthPeriod+'</small>':''):'—')+'</td><td>'+(openValuations.has(p.domain)?fmt(openValuations.get(p.domain)):'—')+'</td></tr>';
+    return '<tr><td class="tm-rank-td">'+rankCell+'</td><td>'+company+'</td><td class="tm-founder-td">'+founder+'</td><td class="tm-mrr-td">'+mrr+'</td>'+rankValuationCell(p,valuations.get(p.domain))+'<td class="tm-growth-td">'+(growthVal?evidence(growthVal)+(growthPeriod?'<br><small class="rank-growth-period" title="'+growthPeriod+'">'+growthPeriod+'</small>':''):'<span class="tm-muted">—</span>')+'</td><td class="tm-alloc-td">'+(openValuations.has(p.domain)?fmt(openValuations.get(p.domain)):'<span class="tm-muted">—</span>')+'</td></tr>';
    }).join('')||'<tr><td colspan="7">'+(failed?'Directory unavailable.':!ready?'Loading companies…':metric==='valuation'&&valuationFailed?'Could not load valuation data. Refresh to retry.':onlyOpen?'No companies with matching open rounds.':q?'No matching companies.':'No published figures for this ranking yet.')+'</td></tr>';
    if(q && !onlyOpen && !matches.length && candidates.length){
     const cell=body.querySelector('td');

@@ -1055,6 +1055,18 @@
   function mountHeaderAccount(forceRefresh = false) {
     const headerNav = document.querySelector('body > header > nav');
     if (!headerNav) return;
+    if (!headerNav.querySelector('.tm-header-menu')) {
+      const brand = headerNav.querySelector('.brand');
+      const menu = document.createElement('div');
+      menu.className = 'tm-header-menu';
+      menu.innerHTML =
+        '<a href="#acquire">Buyers</a>' +
+        '<a href="#add-startup">Sellers</a>' +
+        '<a href="/match">Match</a>' +
+        '<a href="#stats">Stats</a>';
+      if (brand) brand.after(menu);
+      else headerNav.prepend(menu);
+    }
     let account = headerNav.querySelector('#acbAccount');
     if (!account) {
       account = document.createElement('button');
