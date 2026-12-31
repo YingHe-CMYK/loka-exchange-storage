@@ -28,6 +28,11 @@ import { createTwinPanel } from './twin-panel.js';
 
 
 const money = fmtUsd;
+const px = (n) => `$${Number(n).toFixed(1).replace(/\.0$/, '')}`;
+/** Splits a sale into what arrived at once and what the pool still held back at that time. */
+const heldText = (f, t) => t(`成交时到账 ${money(f.receivedUsd, 2)}，暂扣 ${money(f.heldUsd, 2)}`, `Received at the time ${money(f.receivedUsd, 2)}, held ${money(f.heldUsd, 2)}`);
+/** Where a cashflow price comes from: the engine, nowhere yet ('none'), or this page's own estimate ('model'). */
+const quoteOf = (item) => (item.gpu || computePoolPricing(item, 1).quoted ? 'engine' : item.engineListed ? 'none' : 'model');
 const amt = (n) => money(n, Number.isInteger(Number(n)) ? 0 : 2);
 const pct = (n, d = 1) => `${Number(n || 0).toFixed(d)}%`;
 
@@ -500,7 +505,7 @@ export function buildAgentTradeProposal(st, specificItem = null) {
     .sort((a, b) => b.ai.score - a.ai.score);
 
   let target = specificItem;
-  const listed = cashRows.filter((r) => r.engineListed);
+  const listed = cashRows.filter((r) => quoteOf(r) === 'engine');
   if (!target && listed.length) {
     target = listed[(st.agentCycleCount || 0) % listed.length];
   } else if (!target) {
@@ -991,12 +996,12 @@ export function buildAssetOrderBook(item, stressRatio = 1.0) {
   const askTags = ['MM', 'PL', 'MM', 'PL', 'MM', 'PL', 'MM', 'PL', 'PL', 'PL'];
   const bidTags = ['TW', 'TW', 'MM', 'TW', 'TW', 'MM', 'TW', 'MM', 'TW', 'MM'];
   const asks = [9, 8, 7, 6, 5, 4, 3, 2, 1, 0].map((lvl, idx) => {
-    const px = pr.buyPer1000 + lvl * 2;
+    const px = Math.round((pr.buyPer1000 + lvl * 2) * 10) / 10;
     const sz = Math.round((baseUnit * (0.48 + (lvl + 1) * 0.16)) / 1000) * 1000;
     return { price: px, sizeUsd: sz, label: `$${px}`, agentTag: askTags[idx % askTags.length], isArb: px < tel.fairPer1000 && pr.riskState === 'NORMAL' };
   });
   const bids = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((lvl, idx) => {
-    const px = Math.max(500, pr.sellPer1000 - lvl * 2);
+    const px = Math.round(Math.max(500, pr.sellPer1000 - lvl * 2) * 10) / 10;
     const sz = Math.round((baseUnit * (0.58 + (lvl + 1) * 0.17)) / 1000) * 1000;
     return { price: px, sizeUsd: sz, label: `$${px}`, agentTag: bidTags[idx % bidTags.length], isArb: false };
   });
@@ -1017,7 +1022,7 @@ export function buildAssetOrderBook(item, stressRatio = 1.0) {
     asks,
     bids,
     maxCum,
-    midLabel: `$${pr.buyPer1000}.00`,
+    midLabel: quoteOf(item) === 'none' ? '—' : `$${pr.buyPer1000.toFixed(2)}`,
     spreadLabel: `${spreadPct}%`,
     buyPct,
     totalDepthUsd: cumA + cumB,
@@ -1376,6 +1381,8 @@ function renderBinanceTickerBar(st, item, tk) {
         <div class="v20-pair-meta">
           <span class="v16-micro-tag">${isGpu ? t(`${tel.activeNodes}/${tel.totalNodes} 节点在线 · ${item.powerKw}kW · Loss Payee ${fmtCompact(item.insurance.propertyLimitUsd)}`, `${tel.activeNodes}/${tel.totalNodes} Nodes · ${item.powerKw}kW · Loss Payee`) : `${esc(item.basis || 'Verified')} · ${esc(item.date || '—')} · ${t('20% 首损缓冲', '20% First-Loss')}`}</span>
           <span class="v16-micro-tag">${t('模拟撮合环境', 'SIMULATION')}</span>
+          ${quoteOf(item) === 'engine' ? '' : `<span class="v16-micro-tag">${quoteOf(item) === 'none' ? t('引擎暂无报价，图表和盘口是演示数据', 'No engine quote; chart and book are illustrative') : t('估算价，不可交易', 'Estimate, not tradable')}</span>`}
+          ${item.engine?.pool_halted ? `<span class="v16-state-chip is-halt">${t('底池已停，用户之间仍可交易', 'Pool halted; users can still trade with each other')}</span>` : ''}
           <span class="v16-state-chip ${paused ? 'is-halt' : 'is-live'}">${paused ? t('■ 熔断停盘', '■ HALTED') : t('● 正常交易', '● ACTIVE')}</span>
         </div>
       </div>
@@ -1390,7 +1397,7 @@ function renderBinanceTickerBar(st, item, tk) {
             </div>
           </div>
           <div class="v20-last-price">
-            <b class="num ${isUp ? 'dir-buy' : 'dir-sell'}">$${tk.lastPrice.toFixed(2)}</b>
+            <b class="num ${isUp ? 'dir-buy' : 'dir-sell'}">${quoteOf(item) === 'none' ? t('暂无报价', 'No quote') : `$${tk.lastPrice.toFixed(2)}`}</b>
             <small class="num ${isUp ? 'dir-buy' : 'dir-sell'}">${isUp ? '+' : ''}${tk.changePct}% (24H)</small>
           </div>
         </div>
@@ -1524,7 +1531,7 @@ function renderBinanceBottomWorkbench(st, item, tk) {
               <b>${esc(f.assetName)}</b>
               <span class="v16-side-tag ${f.side === 'buy' ? 'is-buy' : 'is-sell'}">${f.side === 'buy' ? 'Buy' : 'Sell'}</span>
               <span class="num">${esc(f.priceLabel)}</span>
-              <b class="num">${money(f.notionalUsd)}</b>
+              <b class="num">${money(f.notionalUsd, 2)}${f.heldUsd ? `<br><small>${heldText(f, t)}</small>` : ''}</b>
               <span class="v16-micro-tag">${t('每日撮合', 'AUCTION')}</span>
               <span>${esc(f.actor)}</span>
             </div>`
@@ -2099,11 +2106,11 @@ function renderCashflowLeaderboardPage(st) {
                 <small class="dir-buy">${t(`熔断 -40%`, `Halt -40%`)}</small>
               </div>
               <div class="v16-num-cell">
-                <b class="num">${money(r.buyPer1000)}</b>
-                <small class="num ${tel.isArb ? 'dir-buy' : ''}">${t('模型', 'Model')} $${tel.fairPer1000} (${tel.basisBps >= 0 ? '+' : ''}${tel.basisBps}bps)</small>
+                <b class="num">${quoteOf(r) === 'none' ? t('暂无报价', 'No quote') : px(r.buyPer1000)}</b>
+                <small class="num ${tel.isArb ? 'dir-buy' : ''}">${quoteOf(r) === 'model' ? t('估算价，不可交易 · ', 'Estimate, not tradable · ') : ''}${t('模型', 'Model')} $${tel.fairPer1000} (${tel.basisBps >= 0 ? '+' : ''}${tel.basisBps}bps)</small>
               </div>
               <div class="v16-num-cell">
-                <span class="num">${money(r.sellPer1000)}</span>
+                <span class="num">${quoteOf(r) === 'none' ? t('暂无报价', 'No quote') : px(r.sellPer1000)}</span>
                 <small>${t(`价差 ${r.spreadPct}%`, `${r.spreadPct}% spd`)}</small>
               </div>
               <div class="v16-num-cell">
@@ -2588,8 +2595,8 @@ function renderCashflowDetailLeft(st, asset, embedded = false) {
       <section class="v16-facts-bar is-6">
         <div><small>${t('月收入指标', 'MONTHLY REV')}</small><b class="num">${amt(asset.mrr)}</b></div>
         <div><small>${t('回款周期 t', 'PAYBACK')}</small><b class="num">${pr.t} mo</b></div>
-        <div><small>BUY / $1K</small><b class="num">${money(pr.buyPer1000)}</b></div>
-        <div><small>SELL / $1K</small><b class="num">${money(pr.sellPer1000)}</b></div>
+        <div><small>BUY / $1K</small><b class="num">${quoteOf(asset) === 'none' ? '—' : px(pr.buyPer1000)}</b></div>
+        <div><small>SELL / $1K</small><b class="num">${quoteOf(asset) === 'none' ? '—' : px(pr.sellPer1000)}</b></div>
         <div><small>${t('到期净收益', 'NET / APY')}</small><b class="num dir-buy">+${netReturnPct}%</b></div>
         <div><small>${t('池深度 / AGENT', 'DEPTH')}</small><b class="num">${fmtCompact(pr.U)}</b></div>
       </section>
@@ -2953,7 +2960,7 @@ function renderTwinExecutionDock(st, item, omitZoneD = false) {
                   .join('')}
               </div>
             </div>`
-          : targetProp && !(paused && !isGpu)
+          : targetProp && quoteOf(item) !== 'none' && !(paused && !isGpu)
             ? `<button type="button" class="solid dock-agent-go" data-a="approve-dock-proposal">✓ ${t(`批准 Agent Buy ${money(targetProp.faceValue)} (${targetProp.estGainLabel})`, `Approve Agent Buy ${money(targetProp.faceValue)}`)}</button>`
             : ''
       }
@@ -2961,8 +2968,13 @@ function renderTwinExecutionDock(st, item, omitZoneD = false) {
 
   // Zone C: High-Weight Purchase Ticket (Buy / Sell)
   const tradable = !isGpu && item.engineListed;
+  const closed = tradable && item.engine.status !== 'open';
+  const noQuote = tradable && quoteOf(item) === 'none';
+  const needsQuote = noQuote && !(isBuy && mode === 'limit'); // a limit order names its own price
   const blocked =
     !tradable ||
+    closed ||
+    needsQuote ||
     st.engineBusy ||
     !validAmt ||
     (isBuy && paused) ||
@@ -2972,6 +2984,10 @@ function renderTwinExecutionDock(st, item, omitZoneD = false) {
   const actorName = twin ? twin.name : 'Agent';
   const ctaLabel = !tradable
     ? t('该标的还没接入交易引擎', 'Not on the trading engine yet')
+    : closed
+    ? t('这家公司已停止交易', 'Trading has stopped for this company')
+    : needsQuote
+    ? t('引擎暂无报价', 'No engine quote yet')
     : st.engineBusy
     ? t('正在提交…', 'Submitting…')
     : !validAmt
@@ -3013,8 +3029,8 @@ function renderTwinExecutionDock(st, item, omitZoneD = false) {
           </div>
         </div>
         <div class="dock-target-px">
-          <b class="num">${isGpu ? `${proj.estAprPct}%` : money(isBuy ? pr.buyPer1000 : pr.sellPer1000)}</b>
-          <small>${isGpu ? 'EST. APR' : isBuy ? 'BUY/$1K' : 'SELL/$1K'}</small>
+          <b class="num">${isGpu ? `${proj.estAprPct}%` : noQuote ? t('暂无报价', 'No quote') : px(isBuy ? pr.buyPer1000 : pr.sellPer1000)}</b>
+          <small>${isGpu ? 'EST. APR' : !tradable ? t('估算价，不可交易', 'ESTIMATE') : isBuy ? 'BUY/$1K' : 'SELL/$1K'}</small>
         </div>
       </div>
 
@@ -3093,7 +3109,7 @@ function renderTwinExecutionDock(st, item, omitZoneD = false) {
       <div class="dock-receipt" id="v16DockReceipt">
         <div class="kv">
           <span>${isBuy ? t('最大可买 / 可用', 'Max Buy / Avail') : t('最大可卖持仓', 'Max Sellable')}</span>
-          <strong class="num">${isBuy ? `${money(maxBuyUnits)} · ${money(st.balanceUsd)}` : money(heldUnits)}</strong>
+          <strong class="num">${isBuy ? `${needsQuote ? '—' : money(maxBuyUnits)} · ${money(st.balanceUsd)}` : money(heldUnits)}</strong>
         </div>
         <div class="kv">
           <span>${isGpu ? t('预估滑点 / 路由', 'Est. Slippage / Route') : t('成交方式', 'Execution')}</span>
@@ -3103,15 +3119,23 @@ function renderTwinExecutionDock(st, item, omitZoneD = false) {
           !isGpu && !isBuy
             ? `<div class="kv">
                 <span>${t('当前 Sell / $1K 报价', 'Current Sell / $1K')}</span>
-                <strong class="num">${money(pr.sellPer1000)}</strong>
+                <strong class="num">${noQuote ? t('暂无报价', 'No quote') : px(pr.sellPer1000)}</strong>
               </div>
               <div class="kv">
                 <span>${t('二级退出价差折让', 'Secondary Spread')}</span>
-                <strong class="num">${item.spreadPct}%</strong>
-              </div>`
+                <strong class="num">${noQuote ? '—' : `${item.spreadPct}%`}</strong>
+              </div>
+              <div class="kv">
+                <span>${t('卖给底池的部分', 'Part sold to the pool')}</span>
+                <strong>${t('暂扣 15%，约 45 天后到账', '15% held for about 45 days')}</strong>
+              </div>${st.heldBackUsd ? `
+              <div class="kv">
+                <span>${t('这家公司目前暂扣', 'Held now for this company')}</span>
+                <strong class="num">${money(st.heldBackUsd, 2)}</strong>
+              </div>` : ''}`
             : `<div class="kv">
                 <span>${isGpu ? (mode === 'profit_share' ? t('预计每季分红 (70%)', 'Est. Quarterly Dist') : t('预计每月租金', 'Monthly Lease')) : t('到期净收益', 'Projected Net Gain')}</span>
-                <strong class="num dir-buy">${validAmt ? (isGpu ? money(mode === 'profit_share' ? proj.quarterlyPayoutUsd : proj.monthlyPayoutUsd) : `+${money(Math.max(0, size - payUsd))}`) : '—'}</strong>
+                <strong class="num dir-buy">${validAmt && !needsQuote ? (isGpu ? money(mode === 'profit_share' ? proj.quarterlyPayoutUsd : proj.monthlyPayoutUsd) : `+${money(Math.max(0, size - payUsd))}`) : '—'}</strong>
               </div>
               <div class="kv">
                 <span>${isGpu ? (mode === 'profit_share' ? t(`期末残值回收 (${st.residualPct}%)`, `Exit Payout (${st.residualPct}%)`) : t(`${item.tenorMonths} 期总回款`, `${item.tenorMonths}m Total`)) : t('20% 首损零亏保护', '20% First-Loss Buffer')}</span>
@@ -3120,7 +3144,7 @@ function renderTwinExecutionDock(st, item, omitZoneD = false) {
         }
         <div class="kv is-total">
           <span>${isBuy ? t('需支付 (USD)', 'Pay Total (USD)') : t('预计卖出回收 (USD)', 'Est. Exit Proceeds')}</span>
-          <strong class="num">${validAmt ? money(isBuy ? payUsd : exitUsd) : '—'}</strong>
+          <strong class="num">${validAmt && !needsQuote ? money(isBuy ? payUsd : exitUsd) : '—'}</strong>
         </div>
       </div>
 
@@ -3162,7 +3186,7 @@ function renderTwinExecutionDock(st, item, omitZoneD = false) {
               <b><span class="v16-side-tag ${f.side === 'buy' ? 'is-buy' : 'is-sell'}">${f.side === 'buy' ? 'Buy' : 'Sell'}</span> ${esc(f.assetName)}</b>
               <small class="num">${esc(f.ts)} · ${esc(f.priceLabel)}${f.partial ? t(' · 部分成交', ' · partial') : ''} · ${esc(f.actor)}</small>
             </div>
-            <strong class="num">${money(f.notionalUsd)}</strong>
+            <strong class="num">${money(f.notionalUsd, 2)}${f.heldUsd ? `<br><small>${heldText(f, t)}</small>` : ''}</strong>
           </div>`
           )
           .join('')
@@ -3445,7 +3469,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
     async function executeProposal(prop) {
       const asset = prop && buildCashflowRows(state.projects).find((p) => p.id === prop.assetId);
-      if (!readyToTrade(prop?.tab === 'cash' && asset?.engineListed)) return;
+      if (!readyToTrade(prop?.tab === 'cash' && asset?.engineListed && quoteOf(asset) === 'engine')) return;
       if (await submitOrder({ assetId: prop.assetId, assetName: prop.assetName, side: 'buy', face: prop.faceValue })) {
         state.pendingProposal = null;
         draw();
@@ -3587,7 +3611,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         } else if (tab === 'cash' && selectedId) {
           const asset = buildCashflowRows(state.projects).find((p) => p.id === selectedId);
           if (asset) {
-            state.limitBuyPer1000 = Math.max(550, asset.buyPer1000 - 20);
+            state.limitBuyPer1000 = Math.max(550, Math.round(asset.buyPer1000) - 20);
             state.limitDraft = String(state.limitBuyPer1000);
           }
           state.amount = 5000;
@@ -3615,6 +3639,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       if (!item) return;
       const isGpu = Boolean(item.gpu);
       if (!readyToTrade(!isGpu && item.engineListed)) return;
+      if (quoteOf(item) === 'none' && !(state.side === 'buy' && state.orderType === 'limit')) {
+        say(isZh ? '引擎暂无报价，可以改用限价买入' : 'The engine has no quote yet. You can place a limit buy.', 'warn');
+        draw();
+        return;
+      }
       if (state.stressRatio !== 1) {
         state.stressRatio = 1;
         state.review = false;
@@ -4234,7 +4263,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         } else {
           const stripped = txt.replace(/\$?\s*\d{1,3}(?:,\d{3})+|\$?\s*\d{4,7}|\$?\s*\d+(?:\.\d+)?\s*[kK]\b/g, ' ');
           const pxMatch = stripped.match(/(?:<=|≤|跌到|at|@|\$)?\s*(\d{3})\b/);
-          trig = pxMatch ? clamp(Number(pxMatch[1]), 500, 995) : Math.max(600, (item.buyPer1000 || 900) - 20);
+          trig = pxMatch ? clamp(Number(pxMatch[1]), 500, 995) : Math.max(600, Math.round(item.buyPer1000 || 900) - 20);
           ruleLabel = `Buy ≤ $${trig}`;
         }
 

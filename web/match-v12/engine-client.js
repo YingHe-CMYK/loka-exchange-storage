@@ -1,7 +1,5 @@
 // Connects the exchange page to the trading engine through the exchange's own backend.
 // Balances, positions, orders and fills always come from the server; none are kept in the browser.
-import { computePoolPricing } from './data.js';
-
 const PRICE_ONE = 10000;
 const usd = (cents) => Math.floor(cents) / 100;
 const per1000 = (e4) => `$${(e4 / 10).toFixed(1).replace(/\.0$/, '')}`;
@@ -42,18 +40,12 @@ async function call(path, body) {
   return data;
 }
 
-/** Adjusts the page's own pricing inputs so its formula shows the engine's daily price. */
+/** Attaches the engine's daily quote. data.js shows it as it is; a company without one gets no engine price. */
 export function withEnginePrices(projects, markets) {
   const byId = new Map(markets.map((m) => [m.asset_id, m]));
   return projects.map((p) => {
     const m = byId.get(p.domain);
-    if (!m) return { ...p, engineListed: false };
-    const next = { ...p, engineListed: true, engine: m };
-    if (m.ask_e4 && m.months_to_repay) {
-      next.unpaidMonthsBase = m.months_to_repay;
-      next.q = Math.pow(m.ask_e4 / PRICE_ONE, 1 / computePoolPricing(next, 1).t);
-    }
-    return next;
+    return m ? { ...p, engineListed: true, engine: m } : { ...p, engineListed: false, engine: null };
   });
 }
 
@@ -71,10 +63,12 @@ export function toLedger({ markets, orders }, isZh) {
   }));
   const fills = orders.filter((o) => ['filled', 'partial', 'unfilled'].includes(o.status)).map((o) => {
     const cash = o.fills.reduce((n, f) => n + f.cash_cents, 0);
+    // The pool holds back part of what it pays a seller, so less than the traded amount arrives at first.
+    const held = o.side === 'sell' ? o.fills.reduce((n, f) => n + (f.holdback_cents ?? 0), 0) : 0;
     return {
       id: o.id, ts: o.run_day || '—', assetName: o.asset_name, side: o.side, href: href(o.asset_id),
       priceLabel: o.filled_cents > 0 ? per1000((cash / o.filled_cents) * PRICE_ONE) : isZh ? '未成交' : 'Unfilled',
-      notionalUsd: usd(cash), actor: o.by_twin ? 'Twin' : isZh ? '本人' : 'You', partial: o.status === 'partial',
+      notionalUsd: usd(cash), heldUsd: usd(held), receivedUsd: usd(cash - held), actor: o.by_twin ? 'Twin' : isZh ? '本人' : 'You', partial: o.status === 'partial',
     };
   });
   return { positions, openOrders, fills };
@@ -103,6 +97,7 @@ export function createEngineClient(state) {
     syncBalance() {
       const mine = portfolio?.markets ?? [];
       const one = state.selectedId && mine.find((m) => m.asset_id === state.selectedId);
+      state.heldBackUsd = one ? usd(one.held_back_cents) : 0;
       state.balanceUsd = Math.floor(usd(one ? one.available_cash_cents : state.selectedId ? 0 : mine.reduce((n, m) => n + m.available_cash_cents, 0)));
     },
     async refresh() {

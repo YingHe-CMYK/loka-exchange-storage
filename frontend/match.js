@@ -51,10 +51,11 @@ function normalizeDiscoveryProject(raw, idx = 0) {
   };
 }
 function computePoolPricing(company, stressRatio = 1) {
-  let parsedRatio = Number(stressRatio), ratio = clamp(Number.isFinite(parsedRatio) ? parsedRatio : 1, 0.5, 1.5), rawRev30d = Math.max(15e3, Number(company?.mrr) || 17e4), rev30d = Math.round(rawRev30d * ratio), m = Math.max(1e3, Math.round(rev30d * 0.1)), U = Math.round(rawRev30d * (company?.unpaidMonthsBase || 10) * 0.1), t = Number((U / m).toFixed(1)), q = company?.q || 0.99, buyRate = Math.pow(q, t), rawSellRate = buyRate * buyRate, sellRate = Math.min(0.9, rawSellRate), buyPer1000 = Math.round(1e3 * buyRate), profitPer1000 = 1e3 - buyPer1000, yieldPct = Number(((1e3 - buyPer1000) / Math.max(1, buyPer1000) * 100).toFixed(1)), sellPer1000 = Math.round(1e3 * sellRate), sellInstant85 = Math.round(sellPer1000 * 0.85), sellHold15 = sellPer1000 - sellInstant85, riskState = "NORMAL";
+  let engine = company?.engine, quoted = !!(engine?.ask_e4 && engine.bid_e4 && engine.months_to_repay), parsedRatio = Number(stressRatio), ratio = clamp(Number.isFinite(parsedRatio) ? parsedRatio : 1, 0.5, 1.5), rawRev30d = Math.max(15e3, Number(company?.mrr) || 17e4), rev30d = Math.round(rawRev30d * ratio), m = Math.max(1e3, Math.round(rev30d * 0.1)), U = Math.round(rawRev30d * (quoted ? engine.months_to_repay : company?.unpaidMonthsBase || 10) * 0.1), t = Number((U / m).toFixed(1)), q = quoted && engine.trust_e4 / 1e4 || company?.q || 0.99, useQuote = quoted && ratio === 1, buyRate = useQuote ? engine.ask_e4 / 1e4 : Math.pow(q, t), rawSellRate = buyRate * buyRate, sellRate = useQuote ? engine.bid_e4 / 1e4 : Math.min(0.9, rawSellRate), buyPer1000 = useQuote ? engine.ask_e4 / 10 : Math.round(1e3 * buyRate), profitPer1000 = Math.round((1e3 - buyPer1000) * 10) / 10, yieldPct = Number(((1e3 - buyPer1000) / Math.max(1, buyPer1000) * 100).toFixed(1)), sellPer1000 = useQuote ? engine.bid_e4 / 10 : Math.round(1e3 * sellRate), sellInstant85 = Math.round(sellPer1000 * 0.85), sellHold15 = sellPer1000 - sellInstant85, riskState = "NORMAL";
   ratio <= 0.6 ? riskState = "AI_RISK_PAUSE" : ratio <= 0.75 && (riskState = "WATCH");
   let baseM = Math.max(1e3, Math.round(rawRev30d * 0.1)), baseT = Number((U / baseM).toFixed(1)), baseBuyRate = Math.pow(q, baseT), pauseTThreshold = Number((baseT / 0.6).toFixed(1));
   return {
+    quoted,
     ratio,
     rawRev30d,
     rev30d,
@@ -124,7 +125,7 @@ function computeWaterfallScenarios(company, stressRatio = 1, faceValue = 5e3) {
   };
 }
 function computeCashflowAiTelemetry(company, stressRatio = 1) {
-  let pr = computePoolPricing(company, stressRatio), ratio = clamp(Number.isFinite(Number(stressRatio)) ? Number(stressRatio) : 1, 0.5, 1.5), spark = Array.isArray(company?.spark) && company.spark.length >= 2 ? company.spark : [100, 104, 108], momPct = Number(((spark[spark.length - 1] - spark[0]) / Math.max(1, spark[0]) * 100).toFixed(1)), modelAdj = pr.riskState === "AI_RISK_PAUSE" ? -18 : pr.riskState === "WATCH" ? -4 : Math.round(clamp(4 + Math.max(0, momPct) * 0.55 + ((company?.mrr || 0) >= 8e4 ? 5 : 2), 3, 20)), fairPer1000 = clamp(pr.buyPer1000 + modelAdj, 510, 995), basisBps = pr.buyPer1000 > 0 ? Math.round((fairPer1000 - pr.buyPer1000) / pr.buyPer1000 * 1e4) : 0, isArb = basisBps >= 60 && pr.riskState === "NORMAL", netRetPct = pr.buyPer1000 > 0 ? Number(((1e3 - pr.buyPer1000) / pr.buyPer1000 * 100).toFixed(1)) : 0, zeroLossDropPct = Number((20 + netRetPct).toFixed(1)), haltDistancePct = Math.max(0, Math.round((ratio - 0.6) * 100)), dropPct = Math.max(0, Math.round((1 - ratio) * 100)), bufferRemainPct = clamp(Math.round((20 - Math.min(20, dropPct)) / 20 * 100), 0, 100), spreadPct = pr.buyPer1000 > 0 ? Number(((pr.buyPer1000 - pr.sellPer1000) / pr.buyPer1000 * 100).toFixed(2)) : 0, agentBuyPct = pr.riskState === "AI_RISK_PAUSE" ? 18 : clamp(Math.round(56 + basisBps * 0.13 + (momPct > 5 ? 7 : 0)), 44, 89), rfqDiscountBps = clamp(Math.round(12 + Math.max(0, basisBps) * 0.09), 10, 34);
+  let pr = computePoolPricing(company, stressRatio), ratio = clamp(Number.isFinite(Number(stressRatio)) ? Number(stressRatio) : 1, 0.5, 1.5), spark = Array.isArray(company?.spark) && company.spark.length >= 2 ? company.spark : [100, 104, 108], momPct = Number(((spark[spark.length - 1] - spark[0]) / Math.max(1, spark[0]) * 100).toFixed(1)), modelAdj = pr.riskState === "AI_RISK_PAUSE" ? -18 : pr.riskState === "WATCH" ? -4 : Math.round(clamp(4 + Math.max(0, momPct) * 0.55 + ((company?.mrr || 0) >= 8e4 ? 5 : 2), 3, 20)), fairPer1000 = Math.round(clamp(pr.buyPer1000 + modelAdj, 510, 995) * 10) / 10, basisBps = pr.buyPer1000 > 0 ? Math.round((fairPer1000 - pr.buyPer1000) / pr.buyPer1000 * 1e4) : 0, isArb = basisBps >= 60 && pr.riskState === "NORMAL", netRetPct = pr.buyPer1000 > 0 ? Number(((1e3 - pr.buyPer1000) / pr.buyPer1000 * 100).toFixed(1)) : 0, zeroLossDropPct = Number((20 + netRetPct).toFixed(1)), haltDistancePct = Math.max(0, Math.round((ratio - 0.6) * 100)), dropPct = Math.max(0, Math.round((1 - ratio) * 100)), bufferRemainPct = clamp(Math.round((20 - Math.min(20, dropPct)) / 20 * 100), 0, 100), spreadPct = pr.buyPer1000 > 0 ? Number(((pr.buyPer1000 - pr.sellPer1000) / pr.buyPer1000 * 100).toFixed(2)) : 0, agentBuyPct = pr.riskState === "AI_RISK_PAUSE" ? 18 : clamp(Math.round(56 + basisBps * 0.13 + (momPct > 5 ? 7 : 0)), 44, 89), rfqDiscountBps = clamp(Math.round(12 + Math.max(0, basisBps) * 0.09), 10, 34);
   return {
     fairPer1000,
     bookAskPer1000: pr.buyPer1000,
@@ -544,7 +545,7 @@ function computeGpuAiTelemetry(pool, residualPct = 50) {
 }
 
 // ../web/match-v12/engine-client.js
-var PRICE_ONE = 1e4, usd = (cents) => Math.floor(cents) / 100, per1000 = (e4) => `$${(e4 / 10).toFixed(1).replace(/\.0$/, "")}`, MESSAGES = {
+var usd = (cents) => Math.floor(cents) / 100, per1000 = (e4) => `$${(e4 / 10).toFixed(1).replace(/\.0$/, "")}`, MESSAGES = {
   SIGN_IN_REQUIRED: ["\u8BF7\u5148\u767B\u5F55", "Sign in first"],
   TWIN_REQUIRED: ["\u8BF7\u5148\u6CE8\u518C Twin", "Register your Twin first"],
   INVALID_TWIN_NAME: ["Twin \u540D\u79F0\u53EA\u80FD\u7528\u6587\u5B57\u3001\u6570\u5B57\u3001\u7A7A\u683C\u3001\u70B9\u3001\u6A2A\u7EBF\u548C\u4E0B\u5212\u7EBF\uFF0C\u6700\u591A 32 \u4E2A\u5B57\u7B26", "Use up to 32 letters, numbers, spaces, dots, hyphens or underscores"],
@@ -577,9 +578,7 @@ function withEnginePrices(projects, markets) {
   let byId = new Map(markets.map((m) => [m.asset_id, m]));
   return projects.map((p) => {
     let m = byId.get(p.domain);
-    if (!m) return { ...p, engineListed: !1 };
-    let next = { ...p, engineListed: !0, engine: m };
-    return m.ask_e4 && m.months_to_repay && (next.unpaidMonthsBase = m.months_to_repay, next.q = Math.pow(m.ask_e4 / PRICE_ONE, 1 / computePoolPricing(next, 1).t)), next;
+    return m ? { ...p, engineListed: !0, engine: m } : { ...p, engineListed: !1, engine: null };
   });
 }
 function toLedger({ markets, orders }, isZh) {
@@ -590,7 +589,7 @@ function toLedger({ markets, orders }, isZh) {
     tag: "Cashflow",
     mode: "market",
     units: usd(m.face_cents),
-    markUsd: m.bid_e4 ? usd(m.face_cents * m.bid_e4 / PRICE_ONE) : null
+    markUsd: m.bid_e4 ? usd(m.face_cents * m.bid_e4 / 1e4) : null
   })), openOrders = orders.filter((o) => o.status === "open").map((o) => ({
     id: o.id,
     assetId: o.asset_id,
@@ -601,15 +600,17 @@ function toLedger({ markets, orders }, isZh) {
     ts: new Date(o.created_at).toLocaleTimeString(isZh ? "zh-CN" : "en-US", { hour12: !1 }),
     ruleLabel: `${o.side === "buy" ? "Buy \u2264" : "Sell \u2265"} ${per1000(o.limit_e4)}`
   })), fills = orders.filter((o) => ["filled", "partial", "unfilled"].includes(o.status)).map((o) => {
-    let cash = o.fills.reduce((n, f) => n + f.cash_cents, 0);
+    let cash = o.fills.reduce((n, f) => n + f.cash_cents, 0), held = o.side === "sell" ? o.fills.reduce((n, f) => n + (f.holdback_cents ?? 0), 0) : 0;
     return {
       id: o.id,
       ts: o.run_day || "\u2014",
       assetName: o.asset_name,
       side: o.side,
       href: href(o.asset_id),
-      priceLabel: o.filled_cents > 0 ? per1000(cash / o.filled_cents * PRICE_ONE) : isZh ? "\u672A\u6210\u4EA4" : "Unfilled",
+      priceLabel: o.filled_cents > 0 ? per1000(cash / o.filled_cents * 1e4) : isZh ? "\u672A\u6210\u4EA4" : "Unfilled",
       notionalUsd: usd(cash),
+      heldUsd: usd(held),
+      receivedUsd: usd(cash - held),
       actor: o.by_twin ? "Twin" : isZh ? "\u672C\u4EBA" : "You",
       partial: o.status === "partial"
     };
@@ -628,7 +629,7 @@ function createEngineClient(state) {
     /** The engine keeps simulated cash per company: show the open company's, or the total on the list page. */
     syncBalance() {
       let mine = portfolio?.markets ?? [], one = state.selectedId && mine.find((m) => m.asset_id === state.selectedId);
-      state.balanceUsd = Math.floor(usd(one ? one.available_cash_cents : state.selectedId ? 0 : mine.reduce((n, m) => n + m.available_cash_cents, 0)));
+      state.heldBackUsd = one ? usd(one.held_back_cents) : 0, state.balanceUsd = Math.floor(usd(one ? one.available_cash_cents : state.selectedId ? 0 : mine.reduce((n, m) => n + m.available_cash_cents, 0)));
     },
     async refresh() {
       let mine = seq += 1, signedIn = !!state.account?.user_id, data = await call(signedIn ? "/api/trade/portfolio" : "/api/trade/markets");
@@ -680,7 +681,8 @@ var POLL_MS = 15e3, usd2 = (cents) => `$${(cents / 100).toLocaleString("en-US", 
   side_not_allowed: ["\u81EA\u52A8\u64CD\u4F5C\u6CA1\u6709\u5141\u8BB8\u8FD9\u4E2A\u65B9\u5411", "Your automatic limits do not allow this side"],
   over_order_limit: ["\u8D85\u8FC7\u4E86\u5355\u7B14\u4E0A\u9650", "Above your limit per order"],
   over_daily_limit: ["\u8D85\u8FC7\u4E86\u4ECA\u5929\u7684\u4E0A\u9650", "Above your daily limit"],
-  price_too_far: ["\u9650\u4EF7\u79BB\u5F53\u524D\u62A5\u4EF7\u592A\u8FDC", "The limit price is too far from the current quote"]
+  price_too_far: ["\u9650\u4EF7\u79BB\u5F53\u524D\u62A5\u4EF7\u592A\u8FDC", "The limit price is too far from the current quote"],
+  pool_halted: ["\u5E95\u6C60\u5DF2\u505C\uFF0C\u9700\u8981\u4F60\u672C\u4EBA\u786E\u8BA4", "The pool is halted, so you need to confirm this yourself"]
 }, STATUS = {
   submitting: ["\u6B63\u5728\u63D0\u4EA4", "Submitting"],
   submitted: ["\u5DF2\u63D0\u4EA4", "Submitted"],
@@ -872,7 +874,7 @@ function createTwinPanel({ state, engine, reload }) {
 }
 
 // ../web/match-v12/markets.js
-var money = fmtUsd, amt = (n) => money(n, Number.isInteger(Number(n)) ? 0 : 2), pct = (n, d = 1) => `${Number(n || 0).toFixed(d)}%`, ICON_BACK = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5m6-6-6 6 6 6"/></svg>', ICON_SEARCH = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>', ICON_SUN = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg>', ICON_MOON = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>', ICON_GEAR = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg>';
+var money = fmtUsd, px = (n) => `$${Number(n).toFixed(1).replace(/\.0$/, "")}`, heldText = (f, t) => t(`\u6210\u4EA4\u65F6\u5230\u8D26 ${money(f.receivedUsd, 2)}\uFF0C\u6682\u6263 ${money(f.heldUsd, 2)}`, `Received at the time ${money(f.receivedUsd, 2)}, held ${money(f.heldUsd, 2)}`), quoteOf = (item) => item.gpu || computePoolPricing(item, 1).quoted ? "engine" : item.engineListed ? "none" : "model", amt = (n) => money(n, Number.isInteger(Number(n)) ? 0 : 2), pct = (n, d = 1) => `${Number(n || 0).toFixed(d)}%`, ICON_BACK = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5m6-6-6 6 6 6"/></svg>', ICON_SEARCH = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>', ICON_SUN = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg>', ICON_MOON = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>', ICON_GEAR = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg>';
 function nowClock() {
   let d = /* @__PURE__ */ new Date();
   return [d.getHours(), d.getMinutes(), d.getSeconds()].map((x) => String(x).padStart(2, "0")).join(":");
@@ -1228,7 +1230,7 @@ var AGENT_STRATEGIES = [
   }
 ];
 function buildAgentTradeProposal(st, specificItem = null) {
-  let isZh = st.lang === "zh", cashRows = buildCashflowRows(st.projects).map((r) => ({ ...r, ai: computeAiAssetSignal(r, isZh) })).sort((a, b) => b.ai.score - a.ai.score), gpuRows = buildComputeRows().map((r) => ({ ...r, ai: computeAiAssetSignal(r, isZh) })).sort((a, b) => b.ai.score - a.ai.score), target = specificItem, listed = cashRows.filter((r) => r.engineListed);
+  let isZh = st.lang === "zh", cashRows = buildCashflowRows(st.projects).map((r) => ({ ...r, ai: computeAiAssetSignal(r, isZh) })).sort((a, b) => b.ai.score - a.ai.score), gpuRows = buildComputeRows().map((r) => ({ ...r, ai: computeAiAssetSignal(r, isZh) })).sort((a, b) => b.ai.score - a.ai.score), target = specificItem, listed = cashRows.filter((r) => quoteOf(r) === "engine");
   if (!target && listed.length)
     target = listed[(st.agentCycleCount || 0) % listed.length];
   else if (!target) {
@@ -1565,11 +1567,11 @@ function buildComputeRows() {
 function buildAssetOrderBook(item, stressRatio = 1) {
   if (!!item.gpu) {
     let tel2 = item.aiTel || computeGpuAiTelemetry(item, 50), mid = 1e3, baseDepth = Math.round((item.remainingUsd || item.facilityUsd * 0.25) / 24), askTags2 = ["PL", "PL", "MM", "MM", "PL", "MM", "TW", "PL", "MM", "PL"], bidTags2 = ["TW", "MM", "TW", "TW", "MM", "TW", "MM", "TW", "MM", "TW"], asks2 = [10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map((lvl, idx) => {
-      let px = mid + lvl * 2, sz = Math.max(12e3, Math.round(baseDepth * (0.45 + lvl * 0.18) / 1e3) * 1e3);
-      return { price: px, sizeUsd: sz, label: `$${px}`, agentTag: askTags2[idx % askTags2.length], isArb: px < tel2.fairPricePer1000 };
+      let px2 = mid + lvl * 2, sz = Math.max(12e3, Math.round(baseDepth * (0.45 + lvl * 0.18) / 1e3) * 1e3);
+      return { price: px2, sizeUsd: sz, label: `$${px2}`, agentTag: askTags2[idx % askTags2.length], isArb: px2 < tel2.fairPricePer1000 };
     }), bids2 = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((lvl, idx) => {
-      let px = Math.round(mid * (1 - (item.secondarySellHaircutPct || 3.5) / 100) - (lvl - 1) * 2), sz = Math.max(1e4, Math.round(baseDepth * (0.55 + lvl * 0.17) / 1e3) * 1e3);
-      return { price: px, sizeUsd: sz, label: `$${px}`, agentTag: bidTags2[idx % bidTags2.length], isArb: !1 };
+      let px2 = Math.round(mid * (1 - (item.secondarySellHaircutPct || 3.5) / 100) - (lvl - 1) * 2), sz = Math.max(1e4, Math.round(baseDepth * (0.55 + lvl * 0.17) / 1e3) * 1e3);
+      return { price: px2, sizeUsd: sz, label: `$${px2}`, agentTag: bidTags2[idx % bidTags2.length], isArb: !1 };
     }), cumA2 = 0;
     for (let i = asks2.length - 1; i >= 0; i -= 1)
       cumA2 += asks2[i].sizeUsd, asks2[i].cumUsd = cumA2;
@@ -1591,11 +1593,11 @@ function buildAssetOrderBook(item, stressRatio = 1) {
     };
   }
   let pr = computePoolPricing(item, stressRatio), tel = computeCashflowAiTelemetry(item, stressRatio), baseUnit = Math.max(6e3, Math.round(pr.U / 32 / 1e3) * 1e3), askTags = ["MM", "PL", "MM", "PL", "MM", "PL", "MM", "PL", "PL", "PL"], bidTags = ["TW", "TW", "MM", "TW", "TW", "MM", "TW", "MM", "TW", "MM"], asks = [9, 8, 7, 6, 5, 4, 3, 2, 1, 0].map((lvl, idx) => {
-    let px = pr.buyPer1000 + lvl * 2, sz = Math.round(baseUnit * (0.48 + (lvl + 1) * 0.16) / 1e3) * 1e3;
-    return { price: px, sizeUsd: sz, label: `$${px}`, agentTag: askTags[idx % askTags.length], isArb: px < tel.fairPer1000 && pr.riskState === "NORMAL" };
+    let px2 = Math.round((pr.buyPer1000 + lvl * 2) * 10) / 10, sz = Math.round(baseUnit * (0.48 + (lvl + 1) * 0.16) / 1e3) * 1e3;
+    return { price: px2, sizeUsd: sz, label: `$${px2}`, agentTag: askTags[idx % askTags.length], isArb: px2 < tel.fairPer1000 && pr.riskState === "NORMAL" };
   }), bids = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((lvl, idx) => {
-    let px = Math.max(500, pr.sellPer1000 - lvl * 2), sz = Math.round(baseUnit * (0.58 + (lvl + 1) * 0.17) / 1e3) * 1e3;
-    return { price: px, sizeUsd: sz, label: `$${px}`, agentTag: bidTags[idx % bidTags.length], isArb: !1 };
+    let px2 = Math.round(Math.max(500, pr.sellPer1000 - lvl * 2) * 10) / 10, sz = Math.round(baseUnit * (0.58 + (lvl + 1) * 0.17) / 1e3) * 1e3;
+    return { price: px2, sizeUsd: sz, label: `$${px2}`, agentTag: bidTags[idx % bidTags.length], isArb: !1 };
   }), cumA = 0;
   for (let i = asks.length - 1; i >= 0; i -= 1)
     cumA += asks[i].sizeUsd, asks[i].cumUsd = cumA;
@@ -1607,7 +1609,7 @@ function buildAssetOrderBook(item, stressRatio = 1) {
     asks,
     bids,
     maxCum,
-    midLabel: `$${pr.buyPer1000}.00`,
+    midLabel: quoteOf(item) === "none" ? "\u2014" : `$${pr.buyPer1000.toFixed(2)}`,
     spreadLabel: `${spreadPct}%`,
     buyPct,
     totalDepthUsd: cumA + cumB,
@@ -1684,7 +1686,7 @@ function computeTraderTicker(item, st) {
 function renderCandlestickSvg(series, isZh, opts = {}) {
   let { candles, ma7, ma25 } = series, W = 720, H = 318, padL = 14, padR = 70, padT = 18, priceH = 208, volTop = 238, volH = 56, plotW = W - padL - padR, fairPx = Number(opts.fairPrice) || candles[candles.length - 1].close, showFair = opts.showFair !== !1, showPins = opts.showPins !== !1, showGuard = opts.showGuard !== !1, isGpu = !!opts.isGpu, triggerPx = Number(opts.openOrderTriggerPx) || 0, allLows = candles.map((c) => c.low), allHighs = candles.map((c) => c.high);
   showFair && (allHighs.push(fairPx + 4), allLows.push(fairPx - 4)), triggerPx > 0 && (allHighs.push(triggerPx + 2), allLows.push(triggerPx - 2));
-  let minPx = Math.min(...allLows) - 4, maxPx = Math.max(...allHighs) + 4, pxSpan = Math.max(1, maxPx - minPx), maxVol = Math.max(...candles.map((c) => c.volUsd), 1), stepX = plotW / candles.length, barW = Math.max(5, Math.floor(stepX * 0.6)), toX = (i) => padL + i * stepX + stepX / 2, toY = (px) => padT + (1 - (px - minPx) / pxSpan) * priceH, last = candles[candles.length - 1], lastY = toY(last.close), fairY = clamp(toY(fairPx), padT + 8, padT + priceH - 8), fairTopY = clamp(toY(fairPx + 4), padT, padT + priceH), fairBotY = clamp(toY(fairPx - 4), padT, padT + priceH), guardY = padT + priceH - 6, gridTicks = [0, 0.25, 0.5, 0.75, 1].map((f) => maxPx - f * pxSpan), ma7Path = ma7.map((v, i) => `${i === 0 ? "M" : "L"}${toX(i).toFixed(1)},${toY(v).toFixed(1)}`).join(" "), ma25Path = ma25.map((v, i) => `${i === 0 ? "M" : "L"}${toX(i).toFixed(1)},${toY(v).toFixed(1)}`).join(" "), realUserFills = Array.isArray(opts.userFills) ? opts.userFills : [], pins = showPins ? realUserFills.slice(0, 3).map((f, i) => ({
+  let minPx = Math.min(...allLows) - 4, maxPx = Math.max(...allHighs) + 4, pxSpan = Math.max(1, maxPx - minPx), maxVol = Math.max(...candles.map((c) => c.volUsd), 1), stepX = plotW / candles.length, barW = Math.max(5, Math.floor(stepX * 0.6)), toX = (i) => padL + i * stepX + stepX / 2, toY = (px2) => padT + (1 - (px2 - minPx) / pxSpan) * priceH, last = candles[candles.length - 1], lastY = toY(last.close), fairY = clamp(toY(fairPx), padT + 8, padT + priceH - 8), fairTopY = clamp(toY(fairPx + 4), padT, padT + priceH), fairBotY = clamp(toY(fairPx - 4), padT, padT + priceH), guardY = padT + priceH - 6, gridTicks = [0, 0.25, 0.5, 0.75, 1].map((f) => maxPx - f * pxSpan), ma7Path = ma7.map((v, i) => `${i === 0 ? "M" : "L"}${toX(i).toFixed(1)},${toY(v).toFixed(1)}`).join(" "), ma25Path = ma25.map((v, i) => `${i === 0 ? "M" : "L"}${toX(i).toFixed(1)},${toY(v).toFixed(1)}`).join(" "), realUserFills = Array.isArray(opts.userFills) ? opts.userFills : [], pins = showPins ? realUserFills.slice(0, 3).map((f, i) => ({
     idx: Math.max(2, candles.length - 1 - i * 3),
     kind: f.side === "sell" ? "sell" : "buy",
     lbl: f.side === "sell" ? "SELL" : "BUY"
@@ -1782,6 +1784,8 @@ function renderBinanceTickerBar(st, item, tk) {
         <div class="v20-pair-meta">
           <span class="v16-micro-tag">${isGpu ? t(`${tel.activeNodes}/${tel.totalNodes} \u8282\u70B9\u5728\u7EBF \xB7 ${item.powerKw}kW \xB7 Loss Payee ${fmtCompact(item.insurance.propertyLimitUsd)}`, `${tel.activeNodes}/${tel.totalNodes} Nodes \xB7 ${item.powerKw}kW \xB7 Loss Payee`) : `${esc(item.basis || "Verified")} \xB7 ${esc(item.date || "\u2014")} \xB7 ${t("20% \u9996\u635F\u7F13\u51B2", "20% First-Loss")}`}</span>
           <span class="v16-micro-tag">${t("\u6A21\u62DF\u64AE\u5408\u73AF\u5883", "SIMULATION")}</span>
+          ${quoteOf(item) === "engine" ? "" : `<span class="v16-micro-tag">${quoteOf(item) === "none" ? t("\u5F15\u64CE\u6682\u65E0\u62A5\u4EF7\uFF0C\u56FE\u8868\u548C\u76D8\u53E3\u662F\u6F14\u793A\u6570\u636E", "No engine quote; chart and book are illustrative") : t("\u4F30\u7B97\u4EF7\uFF0C\u4E0D\u53EF\u4EA4\u6613", "Estimate, not tradable")}</span>`}
+          ${item.engine?.pool_halted ? `<span class="v16-state-chip is-halt">${t("\u5E95\u6C60\u5DF2\u505C\uFF0C\u7528\u6237\u4E4B\u95F4\u4ECD\u53EF\u4EA4\u6613", "Pool halted; users can still trade with each other")}</span>` : ""}
           <span class="v16-state-chip ${paused ? "is-halt" : "is-live"}">${paused ? t("\u25A0 \u7194\u65AD\u505C\u76D8", "\u25A0 HALTED") : t("\u25CF \u6B63\u5E38\u4EA4\u6613", "\u25CF ACTIVE")}</span>
         </div>
       </div>
@@ -1796,7 +1800,7 @@ function renderBinanceTickerBar(st, item, tk) {
             </div>
           </div>
           <div class="v20-last-price">
-            <b class="num ${isUp ? "dir-buy" : "dir-sell"}">$${tk.lastPrice.toFixed(2)}</b>
+            <b class="num ${isUp ? "dir-buy" : "dir-sell"}">${quoteOf(item) === "none" ? t("\u6682\u65E0\u62A5\u4EF7", "No quote") : `$${tk.lastPrice.toFixed(2)}`}</b>
             <small class="num ${isUp ? "dir-buy" : "dir-sell"}">${isUp ? "+" : ""}${tk.changePct}% (24H)</small>
           </div>
         </div>
@@ -1900,7 +1904,7 @@ function renderBinanceBottomWorkbench(st, item, tk) {
               <b>${esc(f.assetName)}</b>
               <span class="v16-side-tag ${f.side === "buy" ? "is-buy" : "is-sell"}">${f.side === "buy" ? "Buy" : "Sell"}</span>
               <span class="num">${esc(f.priceLabel)}</span>
-              <b class="num">${money(f.notionalUsd)}</b>
+              <b class="num">${money(f.notionalUsd, 2)}${f.heldUsd ? `<br><small>${heldText(f, t)}</small>` : ""}</b>
               <span class="v16-micro-tag">${t("\u6BCF\u65E5\u64AE\u5408", "AUCTION")}</span>
               <span>${esc(f.actor)}</span>
             </div>`
@@ -2331,11 +2335,11 @@ function renderCashflowLeaderboardPage(st) {
                 <small class="dir-buy">${t("\u7194\u65AD -40%", "Halt -40%")}</small>
               </div>
               <div class="v16-num-cell">
-                <b class="num">${money(r.buyPer1000)}</b>
-                <small class="num ${tel.isArb ? "dir-buy" : ""}">${t("\u6A21\u578B", "Model")} $${tel.fairPer1000} (${tel.basisBps >= 0 ? "+" : ""}${tel.basisBps}bps)</small>
+                <b class="num">${quoteOf(r) === "none" ? t("\u6682\u65E0\u62A5\u4EF7", "No quote") : px(r.buyPer1000)}</b>
+                <small class="num ${tel.isArb ? "dir-buy" : ""}">${quoteOf(r) === "model" ? t("\u4F30\u7B97\u4EF7\uFF0C\u4E0D\u53EF\u4EA4\u6613 \xB7 ", "Estimate, not tradable \xB7 ") : ""}${t("\u6A21\u578B", "Model")} $${tel.fairPer1000} (${tel.basisBps >= 0 ? "+" : ""}${tel.basisBps}bps)</small>
               </div>
               <div class="v16-num-cell">
-                <span class="num">${money(r.sellPer1000)}</span>
+                <span class="num">${quoteOf(r) === "none" ? t("\u6682\u65E0\u62A5\u4EF7", "No quote") : px(r.sellPer1000)}</span>
                 <small>${t(`\u4EF7\u5DEE ${r.spreadPct}%`, `${r.spreadPct}% spd`)}</small>
               </div>
               <div class="v16-num-cell">
@@ -2551,7 +2555,7 @@ function renderComputeLeaderboardPage(st) {
     </p>`;
 }
 function renderPricingCurveSvg(asset, stressRatio, isZh) {
-  let pr = computePoolPricing(asset, stressRatio), maxT = Math.max(24, Math.ceil(pr.t * 1.4)), W = 640, H = 220, padL = 54, padR = 24, padT = 20, padB = 34, plotW = W - padL - padR, plotH = H - padT - padB, toX = (tVal) => padL + clamp(tVal, 0, maxT) / maxT * plotW, toY = (px) => padT + (1 - (clamp(px, 500, 1e3) - 500) / 500) * plotH, pts = [];
+  let pr = computePoolPricing(asset, stressRatio), maxT = Math.max(24, Math.ceil(pr.t * 1.4)), W = 640, H = 220, padL = 54, padR = 24, padT = 20, padB = 34, plotW = W - padL - padR, plotH = H - padT - padB, toX = (tVal) => padL + clamp(tVal, 0, maxT) / maxT * plotW, toY = (px2) => padT + (1 - (clamp(px2, 500, 1e3) - 500) / 500) * plotH, pts = [];
   for (let i = 0; i <= 40; i += 1) {
     let tVal = i / 40 * maxT, pVal = 1e3 * Math.pow(pr.q, tVal);
     pts.push(`${i === 0 ? "M" : "L"}${toX(tVal).toFixed(1)},${toY(pVal).toFixed(1)}`);
@@ -2705,8 +2709,8 @@ function renderCashflowDetailLeft(st, asset, embedded = !1) {
       <section class="v16-facts-bar is-6">
         <div><small>${t("\u6708\u6536\u5165\u6307\u6807", "MONTHLY REV")}</small><b class="num">${amt(asset.mrr)}</b></div>
         <div><small>${t("\u56DE\u6B3E\u5468\u671F t", "PAYBACK")}</small><b class="num">${pr.t} mo</b></div>
-        <div><small>BUY / $1K</small><b class="num">${money(pr.buyPer1000)}</b></div>
-        <div><small>SELL / $1K</small><b class="num">${money(pr.sellPer1000)}</b></div>
+        <div><small>BUY / $1K</small><b class="num">${quoteOf(asset) === "none" ? "\u2014" : px(pr.buyPer1000)}</b></div>
+        <div><small>SELL / $1K</small><b class="num">${quoteOf(asset) === "none" ? "\u2014" : px(pr.sellPer1000)}</b></div>
         <div><small>${t("\u5230\u671F\u51C0\u6536\u76CA", "NET / APY")}</small><b class="num dir-buy">+${netReturnPct}%</b></div>
         <div><small>${t("\u6C60\u6DF1\u5EA6 / AGENT", "DEPTH")}</small><b class="num">${fmtCompact(pr.U)}</b></div>
       </section>
@@ -2977,8 +2981,8 @@ function renderTwinExecutionDock(st, item, omitZoneD = !1) {
               <div class="v18-cap-seg">
                 ${[3e3, 5e3, 1e4].map((cap) => `<button type="button" data-a="agent-cap" data-v="${cap}" class="${st.managedCapUsd === cap ? "active" : ""}">${fmtCompact(cap)}</button>`).join("")}
               </div>
-            </div>` : targetProp && !(paused && !isGpu) ? `<button type="button" class="solid dock-agent-go" data-a="approve-dock-proposal">\u2713 ${t(`\u6279\u51C6 Agent Buy ${money(targetProp.faceValue)} (${targetProp.estGainLabel})`, `Approve Agent Buy ${money(targetProp.faceValue)}`)}</button>` : ""}
-    </div>`, tradable = !isGpu && item.engineListed, blocked = !tradable || st.engineBusy || !validAmt || isBuy && paused || isBuy && payUsd > st.balanceUsd || !isBuy && size > heldUnits, actorName = twin ? twin.name : "Agent", ctaLabel = tradable ? st.engineBusy ? t("\u6B63\u5728\u63D0\u4EA4\u2026", "Submitting\u2026") : validAmt ? isBuy && paused ? t("\u6807\u7684\u5DF2\u89E6\u53D1 -40% \u81EA\u52A8\u505C\u76D8", "Market Halted (-40%)") : isBuy && payUsd > st.balanceUsd ? t("\u6A21\u62DF\u4F59\u989D\u4E0D\u8DB3\uFF08\u70B9\u51FB\u9876\u90E8 +\u52A0\u8D44\uFF09", "Insufficient balance (+Add)") : !isBuy && size > heldUnits ? t("\u5F53\u524D\u6807\u7684\u6301\u4ED3\u4E0D\u8DB3", "Insufficient position") : st.review ? `${t("\u786E\u8BA4\u6388\u6743", "Confirm")} ${actorName} ${isBuy ? "Buy" : "Sell"} ${money(isBuy ? payUsd : exitUsd)} \u2192` : mode === "limit" && !isGpu && isBuy ? `${t("\u6388\u6743\u9650\u4EF7\u4E70\u5165", "Authorize Limit Buy")} \xB7 ${money(payUsd)}` : `${t("\u6388\u6743", "Authorize")} ${actorName} ${isBuy ? "Buy" : "Sell"} \xB7 ${money(isBuy ? payUsd : exitUsd)}` : t("\u8BF7\u8F93\u5165 $1,000 \u6574\u6570\u500D", "Use $1,000 increments") : t("\u8BE5\u6807\u7684\u8FD8\u6CA1\u63A5\u5165\u4EA4\u6613\u5F15\u64CE", "Not on the trading engine yet"), maxBuyUnits = isGpu ? Math.floor(st.balanceUsd / 1e3) * 1e3 : pr && pr.buyPer1000 > 0 ? Math.floor(st.balanceUsd / pr.buyPer1000) * 1e3 : 0, poolDepthBase = isGpu ? Math.max(5e4, Math.round(item.facilityUsd * (item.filledPct / 100))) : Math.max(5e4, pr?.U || 1e5), rawSlipPct = Number(clamp(size / poolDepthBase * 2.4 + 0.14, 0.14, 3.8).toFixed(2)), useA2a = st.useA2aRoute !== !1, estSlipPct = useA2a ? Number(clamp(rawSlipPct * 0.42, 0.04, 1.4).toFixed(2)) : rawSlipPct, rfqSplitPct = st.execAlgo === "dark_rfq" ? 75 : st.execAlgo === "iceberg" ? 50 : 35, bookSplitPct = 100 - rfqSplitPct, a2aSavedUsd = useA2a ? Math.max(6, Math.round(size * (rawSlipPct - estSlipPct) / 100)) : 0, pctBase = isBuy ? maxBuyUnits : heldUnits, zoneCHtml = `
+            </div>` : targetProp && quoteOf(item) !== "none" && !(paused && !isGpu) ? `<button type="button" class="solid dock-agent-go" data-a="approve-dock-proposal">\u2713 ${t(`\u6279\u51C6 Agent Buy ${money(targetProp.faceValue)} (${targetProp.estGainLabel})`, `Approve Agent Buy ${money(targetProp.faceValue)}`)}</button>` : ""}
+    </div>`, tradable = !isGpu && item.engineListed, closed = tradable && item.engine.status !== "open", noQuote = tradable && quoteOf(item) === "none", needsQuote = noQuote && !(isBuy && mode === "limit"), blocked = !tradable || closed || needsQuote || st.engineBusy || !validAmt || isBuy && paused || isBuy && payUsd > st.balanceUsd || !isBuy && size > heldUnits, actorName = twin ? twin.name : "Agent", ctaLabel = tradable ? closed ? t("\u8FD9\u5BB6\u516C\u53F8\u5DF2\u505C\u6B62\u4EA4\u6613", "Trading has stopped for this company") : needsQuote ? t("\u5F15\u64CE\u6682\u65E0\u62A5\u4EF7", "No engine quote yet") : st.engineBusy ? t("\u6B63\u5728\u63D0\u4EA4\u2026", "Submitting\u2026") : validAmt ? isBuy && paused ? t("\u6807\u7684\u5DF2\u89E6\u53D1 -40% \u81EA\u52A8\u505C\u76D8", "Market Halted (-40%)") : isBuy && payUsd > st.balanceUsd ? t("\u6A21\u62DF\u4F59\u989D\u4E0D\u8DB3\uFF08\u70B9\u51FB\u9876\u90E8 +\u52A0\u8D44\uFF09", "Insufficient balance (+Add)") : !isBuy && size > heldUnits ? t("\u5F53\u524D\u6807\u7684\u6301\u4ED3\u4E0D\u8DB3", "Insufficient position") : st.review ? `${t("\u786E\u8BA4\u6388\u6743", "Confirm")} ${actorName} ${isBuy ? "Buy" : "Sell"} ${money(isBuy ? payUsd : exitUsd)} \u2192` : mode === "limit" && !isGpu && isBuy ? `${t("\u6388\u6743\u9650\u4EF7\u4E70\u5165", "Authorize Limit Buy")} \xB7 ${money(payUsd)}` : `${t("\u6388\u6743", "Authorize")} ${actorName} ${isBuy ? "Buy" : "Sell"} \xB7 ${money(isBuy ? payUsd : exitUsd)}` : t("\u8BF7\u8F93\u5165 $1,000 \u6574\u6570\u500D", "Use $1,000 increments") : t("\u8BE5\u6807\u7684\u8FD8\u6CA1\u63A5\u5165\u4EA4\u6613\u5F15\u64CE", "Not on the trading engine yet"), maxBuyUnits = isGpu ? Math.floor(st.balanceUsd / 1e3) * 1e3 : pr && pr.buyPer1000 > 0 ? Math.floor(st.balanceUsd / pr.buyPer1000) * 1e3 : 0, poolDepthBase = isGpu ? Math.max(5e4, Math.round(item.facilityUsd * (item.filledPct / 100))) : Math.max(5e4, pr?.U || 1e5), rawSlipPct = Number(clamp(size / poolDepthBase * 2.4 + 0.14, 0.14, 3.8).toFixed(2)), useA2a = st.useA2aRoute !== !1, estSlipPct = useA2a ? Number(clamp(rawSlipPct * 0.42, 0.04, 1.4).toFixed(2)) : rawSlipPct, rfqSplitPct = st.execAlgo === "dark_rfq" ? 75 : st.execAlgo === "iceberg" ? 50 : 35, bookSplitPct = 100 - rfqSplitPct, a2aSavedUsd = useA2a ? Math.max(6, Math.round(size * (rawSlipPct - estSlipPct) / 100)) : 0, pctBase = isBuy ? maxBuyUnits : heldUnits, zoneCHtml = `
     <div class="dock-ticket">
       <div class="dock-target-head">
         <div class="dock-target-id">
@@ -2989,8 +2993,8 @@ function renderTwinExecutionDock(st, item, omitZoneD = !1) {
           </div>
         </div>
         <div class="dock-target-px">
-          <b class="num">${isGpu ? `${proj.estAprPct}%` : money(isBuy ? pr.buyPer1000 : pr.sellPer1000)}</b>
-          <small>${isGpu ? "EST. APR" : isBuy ? "BUY/$1K" : "SELL/$1K"}</small>
+          <b class="num">${isGpu ? `${proj.estAprPct}%` : noQuote ? t("\u6682\u65E0\u62A5\u4EF7", "No quote") : px(isBuy ? pr.buyPer1000 : pr.sellPer1000)}</b>
+          <small>${isGpu ? "EST. APR" : tradable ? isBuy ? "BUY/$1K" : "SELL/$1K" : t("\u4F30\u7B97\u4EF7\uFF0C\u4E0D\u53EF\u4EA4\u6613", "ESTIMATE")}</small>
         </div>
       </div>
 
@@ -3054,7 +3058,7 @@ function renderTwinExecutionDock(st, item, omitZoneD = !1) {
       <div class="dock-receipt" id="v16DockReceipt">
         <div class="kv">
           <span>${isBuy ? t("\u6700\u5927\u53EF\u4E70 / \u53EF\u7528", "Max Buy / Avail") : t("\u6700\u5927\u53EF\u5356\u6301\u4ED3", "Max Sellable")}</span>
-          <strong class="num">${isBuy ? `${money(maxBuyUnits)} \xB7 ${money(st.balanceUsd)}` : money(heldUnits)}</strong>
+          <strong class="num">${isBuy ? `${needsQuote ? "\u2014" : money(maxBuyUnits)} \xB7 ${money(st.balanceUsd)}` : money(heldUnits)}</strong>
         </div>
         <div class="kv">
           <span>${isGpu ? t("\u9884\u4F30\u6ED1\u70B9 / \u8DEF\u7531", "Est. Slippage / Route") : t("\u6210\u4EA4\u65B9\u5F0F", "Execution")}</span>
@@ -3062,14 +3066,22 @@ function renderTwinExecutionDock(st, item, omitZoneD = !1) {
         </div>
         ${!isGpu && !isBuy ? `<div class="kv">
                 <span>${t("\u5F53\u524D Sell / $1K \u62A5\u4EF7", "Current Sell / $1K")}</span>
-                <strong class="num">${money(pr.sellPer1000)}</strong>
+                <strong class="num">${noQuote ? t("\u6682\u65E0\u62A5\u4EF7", "No quote") : px(pr.sellPer1000)}</strong>
               </div>
               <div class="kv">
                 <span>${t("\u4E8C\u7EA7\u9000\u51FA\u4EF7\u5DEE\u6298\u8BA9", "Secondary Spread")}</span>
-                <strong class="num">${item.spreadPct}%</strong>
-              </div>` : `<div class="kv">
+                <strong class="num">${noQuote ? "\u2014" : `${item.spreadPct}%`}</strong>
+              </div>
+              <div class="kv">
+                <span>${t("\u5356\u7ED9\u5E95\u6C60\u7684\u90E8\u5206", "Part sold to the pool")}</span>
+                <strong>${t("\u6682\u6263 15%\uFF0C\u7EA6 45 \u5929\u540E\u5230\u8D26", "15% held for about 45 days")}</strong>
+              </div>${st.heldBackUsd ? `
+              <div class="kv">
+                <span>${t("\u8FD9\u5BB6\u516C\u53F8\u76EE\u524D\u6682\u6263", "Held now for this company")}</span>
+                <strong class="num">${money(st.heldBackUsd, 2)}</strong>
+              </div>` : ""}` : `<div class="kv">
                 <span>${isGpu ? mode === "profit_share" ? t("\u9884\u8BA1\u6BCF\u5B63\u5206\u7EA2 (70%)", "Est. Quarterly Dist") : t("\u9884\u8BA1\u6BCF\u6708\u79DF\u91D1", "Monthly Lease") : t("\u5230\u671F\u51C0\u6536\u76CA", "Projected Net Gain")}</span>
-                <strong class="num dir-buy">${validAmt ? isGpu ? money(mode === "profit_share" ? proj.quarterlyPayoutUsd : proj.monthlyPayoutUsd) : `+${money(Math.max(0, size - payUsd))}` : "\u2014"}</strong>
+                <strong class="num dir-buy">${validAmt && !needsQuote ? isGpu ? money(mode === "profit_share" ? proj.quarterlyPayoutUsd : proj.monthlyPayoutUsd) : `+${money(Math.max(0, size - payUsd))}` : "\u2014"}</strong>
               </div>
               <div class="kv">
                 <span>${isGpu ? mode === "profit_share" ? t(`\u671F\u672B\u6B8B\u503C\u56DE\u6536 (${st.residualPct}%)`, `Exit Payout (${st.residualPct}%)`) : t(`${item.tenorMonths} \u671F\u603B\u56DE\u6B3E`, `${item.tenorMonths}m Total`) : t("20% \u9996\u635F\u96F6\u4E8F\u4FDD\u62A4", "20% First-Loss Buffer")}</span>
@@ -3077,7 +3089,7 @@ function renderTwinExecutionDock(st, item, omitZoneD = !1) {
               </div>`}
         <div class="kv is-total">
           <span>${isBuy ? t("\u9700\u652F\u4ED8 (USD)", "Pay Total (USD)") : t("\u9884\u8BA1\u5356\u51FA\u56DE\u6536 (USD)", "Est. Exit Proceeds")}</span>
-          <strong class="num">${validAmt ? money(isBuy ? payUsd : exitUsd) : "\u2014"}</strong>
+          <strong class="num">${validAmt && !needsQuote ? money(isBuy ? payUsd : exitUsd) : "\u2014"}</strong>
         </div>
       </div>
 
@@ -3102,7 +3114,7 @@ function renderTwinExecutionDock(st, item, omitZoneD = !1) {
               <b><span class="v16-side-tag ${f.side === "buy" ? "is-buy" : "is-sell"}">${f.side === "buy" ? "Buy" : "Sell"}</span> ${esc(f.assetName)}</b>
               <small class="num">${esc(f.ts)} \xB7 ${esc(f.priceLabel)}${f.partial ? t(" \xB7 \u90E8\u5206\u6210\u4EA4", " \xB7 partial") : ""} \xB7 ${esc(f.actor)}</small>
             </div>
-            <strong class="num">${money(f.notionalUsd)}</strong>
+            <strong class="num">${money(f.notionalUsd, 2)}${f.heldUsd ? `<br><small>${heldText(f, t)}</small>` : ""}</strong>
           </div>`
   ).join("") : `<div class="dock-ledger-empty">${t("\u6682\u65E0\u6A21\u62DF\u6210\u4EA4\u8BB0\u5F55", "No simulated fills yet")}</div>` : ledgerBody = posList.length ? posList.map(
     (p) => `
@@ -3326,7 +3338,7 @@ if (typeof window < "u" && typeof document < "u") {
           pool && (state.computeMode = pool.defaultMode || "profit_share"), state.residualPct = 50, state.amount = 1e4, state.amountDraft = "10000";
         } else if (tab === "cash" && selectedId) {
           let asset = buildCashflowRows(state.projects).find((p) => p.id === selectedId);
-          asset && (state.limitBuyPer1000 = Math.max(550, asset.buyPer1000 - 20), state.limitDraft = String(state.limitBuyPer1000)), state.amount = 5e3, state.amountDraft = "5000";
+          asset && (state.limitBuyPer1000 = Math.max(550, Math.round(asset.buyPer1000) - 20), state.limitDraft = String(state.limitBuyPer1000)), state.amount = 5e3, state.amountDraft = "5000";
         }
         if (state.pendingIntent) {
           let pi = state.pendingIntent;
@@ -3339,6 +3351,10 @@ if (typeof window < "u" && typeof document < "u") {
       if (!item) return;
       let isGpu = !!item.gpu;
       if (!readyToTrade(!isGpu && item.engineListed)) return;
+      if (quoteOf(item) === "none" && !(state.side === "buy" && state.orderType === "limit")) {
+        say(isZh ? "\u5F15\u64CE\u6682\u65E0\u62A5\u4EF7\uFF0C\u53EF\u4EE5\u6539\u7528\u9650\u4EF7\u4E70\u5165" : "The engine has no quote yet. You can place a limit buy.", "warn"), draw();
+        return;
+      }
       if (state.stressRatio !== 1) {
         state.stressRatio = 1, state.review = !1, say(isZh ? "\u538B\u529B\u6D4B\u8BD5\u5DF2\u5173\u95ED\uFF0C\u5DF2\u6062\u590D\u5F15\u64CE\u62A5\u4EF7\uFF0C\u8BF7\u6838\u5BF9\u540E\u518D\u63D0\u4EA4" : "Stress test turned off. Check the engine price, then submit again.", "info"), draw();
         return;
@@ -3428,7 +3444,7 @@ if (typeof window < "u" && typeof document < "u") {
     }
     async function executeProposal(prop) {
       let asset = prop && buildCashflowRows(state.projects).find((p) => p.id === prop.assetId);
-      readyToTrade(prop?.tab === "cash" && asset?.engineListed) && await submitOrder({ assetId: prop.assetId, assetName: prop.assetName, side: "buy", face: prop.faceValue }) && (state.pendingProposal = null, draw());
+      readyToTrade(prop?.tab === "cash" && asset?.engineListed && quoteOf(asset) === "engine") && await submitOrder({ assetId: prop.assetId, assetName: prop.assetName, side: "buy", face: prop.faceValue }) && (state.pendingProposal = null, draw());
     }
     root.addEventListener("click", (e) => {
       let btn = e.target.closest("button, a");
@@ -3504,8 +3520,8 @@ if (typeof window < "u" && typeof document < "u") {
         return;
       }
       if (a === "copy-a2a-params") {
-        let px = Number(v);
-        state.tab === "cash" && Number.isFinite(px) && (state.side = "buy", state.orderType = "limit", state.limitBuyPer1000 = clamp(px, 500, 995), state.limitDraft = String(state.limitBuyPer1000)), state.useA2aRoute = !0, state.execAlgo = "dark_rfq", state.notice = state.lang === "zh" ? `\u2713 \u5DF2\u52A0\u8F7D\u8BE5 A2A \u8DDF\u5355\u53C2\u6570\uFF08\u6697\u6C60\u4F18\u5148 \xB7 \u76EE\u6807 $${px}\uFF09` : `\u2713 Loaded A2A params (Dark RFQ @ $${px})`, state.noticeTone = "ok", draw();
+        let px2 = Number(v);
+        state.tab === "cash" && Number.isFinite(px2) && (state.side = "buy", state.orderType = "limit", state.limitBuyPer1000 = clamp(px2, 500, 995), state.limitDraft = String(state.limitBuyPer1000)), state.useA2aRoute = !0, state.execAlgo = "dark_rfq", state.notice = state.lang === "zh" ? `\u2713 \u5DF2\u52A0\u8F7D\u8BE5 A2A \u8DDF\u5355\u53C2\u6570\uFF08\u6697\u6C60\u4F18\u5148 \xB7 \u76EE\u6807 $${px2}\uFF09` : `\u2713 Loaded A2A params (Dark RFQ @ $${px2})`, state.noticeTone = "ok", draw();
         return;
       }
       if (a === "size-pct") {
@@ -3781,7 +3797,7 @@ if (typeof window < "u" && typeof document < "u") {
           trig = resTrig, ruleLabel = `Buy \xB7 Residual \u2265 ${resTrig}%`;
         } else {
           let pxMatch = txt.replace(/\$?\s*\d{1,3}(?:,\d{3})+|\$?\s*\d{4,7}|\$?\s*\d+(?:\.\d+)?\s*[kK]\b/g, " ").match(/(?:<=|≤|跌到|at|@|\$)?\s*(\d{3})\b/);
-          trig = pxMatch ? clamp(Number(pxMatch[1]), 500, 995) : Math.max(600, (item.buyPer1000 || 900) - 20), ruleLabel = `Buy \u2264 $${trig}`;
+          trig = pxMatch ? clamp(Number(pxMatch[1]), 500, 995) : Math.max(600, Math.round(item.buyPer1000 || 900) - 20), ruleLabel = `Buy \u2264 $${trig}`;
         }
         state.managedCmdDraft = "", submitOrder({ assetId: item.id, assetName: item.name, side: "buy", face: fv, limitPer1000: trig });
       }

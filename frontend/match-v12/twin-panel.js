@@ -20,6 +20,7 @@ const HOLDS = {
   over_order_limit: ['超过了单笔上限', 'Above your limit per order'],
   over_daily_limit: ['超过了今天的上限', 'Above your daily limit'],
   price_too_far: ['限价离当前报价太远', 'The limit price is too far from the current quote'],
+  pool_halted: ['底池已停，需要你本人确认', 'The pool is halted, so you need to confirm this yourself'],
 };
 const STATUS = {
   submitting: ['正在提交', 'Submitting'], submitted: ['已提交', 'Submitted'], rejected: ['已拒绝', 'Declined'],
