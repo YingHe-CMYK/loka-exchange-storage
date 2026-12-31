@@ -23,9 +23,9 @@ import {
   computeGpuExitSettlement,
   computeGpuLoanProjection,
 } from './compute.js';
+import { createEngineClient, engineMessage } from './engine-client.js';
+import { createTwinPanel } from './twin-panel.js';
 
-const TWIN_STORAGE_KEY = 'loka_v16_twin_profile';
-const LEDGER_STORAGE_KEY = 'loka_v16_sim_ledger';
 
 const money = fmtUsd;
 const amt = (n) => money(n, Number.isInteger(Number(n)) ? 0 : 2);
@@ -500,7 +500,10 @@ export function buildAgentTradeProposal(st, specificItem = null) {
     .sort((a, b) => b.ai.score - a.ai.score);
 
   let target = specificItem;
-  if (!target) {
+  const listed = cashRows.filter((r) => r.engineListed);
+  if (!target && listed.length) {
+    target = listed[(st.agentCycleCount || 0) % listed.length];
+  } else if (!target) {
     const idx = st.agentCycleCount || 0;
     if (st.agentStrategy === 'cashflow_arb') {
       target = cashRows[idx % Math.max(1, Math.min(4, cashRows.length))];
@@ -1459,14 +1462,13 @@ function renderBinanceBottomWorkbench(st, item, tk) {
           </div>
           ${posList
             .map((p) => {
-              const estPnl = Math.round(p.units * 0.088);
               return `
                 <div class="v20-wb-tr">
                   <b>${esc(p.name)} <small>${esc(p.tag)}</small></b>
                   <span class="v16-side-tag is-buy">Buy LONG</span>
                   <span class="num">${money(p.units)}</span>
-                  <span class="num">${money(p.units + estPnl)}</span>
-                  <b class="num dir-buy">+${money(estPnl)} (+8.8%)</b>
+                  <span class="num">${p.markUsd == null ? '—' : money(p.markUsd)}</span>
+                  <span class="num">—</span>
                   <span class="dir-buy">${p.key.startsWith('gpu:') ? 'Loss Payee 第一顺位' : '20% 首损 / -40% 熔断'}</span>
                   <button type="button" class="dock-row-btn is-sell" data-a="quick-sell" data-v="${esc(p.key)}">${t('平仓 Sell', 'Close Sell')}</button>
                 </div>`;
@@ -1494,8 +1496,8 @@ function renderBinanceBottomWorkbench(st, item, tk) {
               <b>${esc(o.assetName)}</b>
               <span class="num">${esc(o.ruleLabel || `Buy ≤ $${o.triggerPer1000}`)}</span>
               <span class="num">${money(o.faceValue)}</span>
-              <span class="dir-buy">${t('委托监控中', 'OPEN')}</span>
-              <span class="num">SOR (Book + RFQ)</span>
+              <span class="dir-buy">${t('等待每日撮合', 'WAITING FOR AUCTION')}</span>
+              <span class="num">${t('每日撮合', 'Daily auction')}</span>
               <button type="button" class="dock-row-btn" data-a="cancel-order" data-v="${esc(o.id)}">${t('撤单', 'Cancel')}</button>
             </div>`
             )
@@ -1523,7 +1525,7 @@ function renderBinanceBottomWorkbench(st, item, tk) {
               <span class="v16-side-tag ${f.side === 'buy' ? 'is-buy' : 'is-sell'}">${f.side === 'buy' ? 'Buy' : 'Sell'}</span>
               <span class="num">${esc(f.priceLabel)}</span>
               <b class="num">${money(f.notionalUsd)}</b>
-              <span class="v16-micro-tag">SOR</span>
+              <span class="v16-micro-tag">${t('每日撮合', 'AUCTION')}</span>
               <span>${esc(f.actor)}</span>
             </div>`
             )
@@ -1885,6 +1887,7 @@ function renderTopbar(st) {
   const t = (zh, en) => (isZh ? zh : en);
   const isDark = st.theme === 'dark';
   const twin = getEffectiveTwin(st);
+  const twinRequests = (st.account?.twin?.requests || []).filter((r) => r.status === 'pending').length;
 
   return `
     <header class="v16-header">
@@ -1903,6 +1906,7 @@ function renderTopbar(st) {
             <span>${twin ? esc(twin.name) : t('未注册 Agent', 'Agent Locked')}</span>
             ${twin && st.agentRunning ? '<em>LIVE</em>' : twin && st.execMode === 'managed' ? '<em>AUTO</em>' : ''}
           </button>
+          <button type="button" class="v16-ghost-btn" data-a="twin-panel">${t('分身连接', 'My Twin')}${twinRequests ? ` (${twinRequests})` : ''}</button>
           <a href="#mcp" data-nav="mcp" class="v16-mcp-link ${st.tab === 'mcp' ? 'active' : ''}" title="${t('Loka MCP 独立交易插件中心', 'Loka MCP Plugin Hub')}">
             <span class="mcp-glyph">&gt;_</span>
             <span>MCP</span>
@@ -2828,7 +2832,8 @@ function renderTwinExecutionDock(st, item, omitZoneD = false) {
   const pr = isGpu ? null : computePoolPricing(item, st.stressRatio);
   const paused = !isGpu && pr?.riskState === 'AI_RISK_PAUSE';
   const rawAmt = Number(st.amount);
-  const validAmt = Number.isFinite(rawAmt) && rawAmt >= 1000 && rawAmt % 1000 === 0 && rawAmt <= 10000000;
+  const soldOut = !isGpu && !isBuy && rawAmt > 0 && rawAmt === (st.positions || []).find((p) => p.key === `cash:${item.id}`)?.units;
+  const validAmt = soldOut || (Number.isFinite(rawAmt) && rawAmt >= 1000 && rawAmt % 1000 === 0 && rawAmt <= 10000000);
   const size = validAmt ? rawAmt : 1000;
   const proj = isGpu ? computeGpuLoanProjection(item, size, mode, st.residualPct) : null;
 
@@ -2893,6 +2898,7 @@ function renderTwinExecutionDock(st, item, omitZoneD = false) {
           <b>${t('3 秒注册交易 Twin', 'Register Your Twin')}</b>
           <small>${t('注册后展示 Twin 名称并解锁托管', 'Unlock Twin identity & managed mode')}</small>
         </div>
+        <button type="button" class="solid dock-reg-submit" data-a="twin-panel">${t('连接我的 LokaChat 分身', 'Connect my LokaChat Twin')}</button>
         <input id="v16TwinName" type="text" maxlength="32" value="${esc(st.twinNameDraft)}" placeholder="${t('输入 Twin 名称，如 alpha.twin', 'Enter Twin name, e.g. alpha.twin')}" autocomplete="off" required />
         <div class="dock-risk-row">
           ${['conservative', 'balanced', 'growth']
@@ -2936,7 +2942,7 @@ function renderTwinExecutionDock(st, item, omitZoneD = false) {
       ${
         isManaged && twin
           ? `<div class="dock-agent-run-row">
-              <button type="button" class="solid dock-agent-go" data-a="twin-auto-run">⚡ ${t('由 Agent 立即撮合 1 笔', 'Agent Auto-Buy Now')}</button>
+              <button type="button" class="solid dock-agent-go" data-a="twin-auto-run">⚡ ${t('授权 Twin 提交 1 笔买单', 'Authorize 1 Twin Buy')}</button>
               <button type="button" class="dock-kill-btn" data-a="kill-managed">■ ${t('急停', 'STOP')}</button>
             </div>
             <div class="v18-dock-caps">
@@ -2954,14 +2960,21 @@ function renderTwinExecutionDock(st, item, omitZoneD = false) {
     </div>`;
 
   // Zone C: High-Weight Purchase Ticket (Buy / Sell)
+  const tradable = !isGpu && item.engineListed;
   const blocked =
+    !tradable ||
+    st.engineBusy ||
     !validAmt ||
     (isBuy && paused) ||
     (isBuy && payUsd > st.balanceUsd) ||
     (!isBuy && size > heldUnits);
 
   const actorName = twin ? twin.name : 'Agent';
-  const ctaLabel = !validAmt
+  const ctaLabel = !tradable
+    ? t('该标的还没接入交易引擎', 'Not on the trading engine yet')
+    : st.engineBusy
+    ? t('正在提交…', 'Submitting…')
+    : !validAmt
     ? t('请输入 $1,000 整数倍', 'Use $1,000 increments')
     : isBuy && paused
       ? t('标的已触发 -40% 自动停盘', 'Market Halted (-40%)')
@@ -2972,7 +2985,7 @@ function renderTwinExecutionDock(st, item, omitZoneD = false) {
           : st.review
             ? `${t('确认授权', 'Confirm')} ${actorName} ${isBuy ? 'Buy' : 'Sell'} ${money(isBuy ? payUsd : exitUsd)} →`
             : mode === 'limit' && !isGpu && isBuy
-              ? `${t('授权条件挂单', 'Arm Limit Buy')} · ${money(payUsd)}`
+              ? `${t('授权限价买入', 'Authorize Limit Buy')} · ${money(payUsd)}`
               : `${t('授权', 'Authorize')} ${actorName} ${isBuy ? 'Buy' : 'Sell'} · ${money(isBuy ? payUsd : exitUsd)}`;
 
   const maxBuyUnits = isGpu
@@ -3020,8 +3033,8 @@ function renderTwinExecutionDock(st, item, omitZoneD = false) {
             </div>`
           : isBuy
             ? `<div class="dock-sub-seg">
-                <button type="button" data-a="otype" data-v="market" class="${mode === 'market' ? 'active' : ''}">${t('市价即时成交', 'Market Instant')}</button>
-                <button type="button" data-a="otype" data-v="limit" class="${mode === 'limit' ? 'active' : ''}">${t('条件挂单', 'Limit Order')}</button>
+                <button type="button" data-a="otype" data-v="market" class="${mode === 'market' ? 'active' : ''}">${t('市价 · 每日撮合', 'Market · Daily Auction')}</button>
+                <button type="button" data-a="otype" data-v="limit" class="${mode === 'limit' ? 'active' : ''}">${t('限价委托', 'Limit Order')}</button>
               </div>`
             : ''
       }
@@ -3029,7 +3042,7 @@ function renderTwinExecutionDock(st, item, omitZoneD = false) {
       ${
         !isGpu && mode === 'limit' && isBuy
           ? `<div class="dock-limit-row">
-              <span>${t('触发价格 (Buy / $1K ≤)', 'Trigger Buy / $1K ≤')}</span>
+              <span>${t('最高买价 (Buy / $1K ≤)', 'Highest price (Buy / $1K ≤)')}</span>
               <input id="v16LimitInput" type="number" min="500" max="995" step="5" value="${esc(st.limitDraft ?? String(st.limitBuyPer1000))}" />
             </div>`
           : ''
@@ -3062,7 +3075,7 @@ function renderTwinExecutionDock(st, item, omitZoneD = false) {
           .join('')}
       </div>
 
-      <!-- Standard Institutional Execution Strategy + Smart Order Routing (SOR) -->
+      ${!isGpu ? '' : `
       <div class="v21-algo-row" role="group" aria-label="${t('执行算法', 'Execution Algorithm')}">
         <button type="button" data-a="exec-algo" data-v="optimal" class="${(st.execAlgo || 'optimal') === 'optimal' ? 'active' : ''}">${t('市价优先', 'Best Ask')}</button>
         <button type="button" data-a="exec-algo" data-v="iceberg" class="${st.execAlgo === 'iceberg' ? 'active' : ''}">${t('冰山拆单', 'Iceberg')}</button>
@@ -3075,7 +3088,7 @@ function renderTwinExecutionDock(st, item, omitZoneD = false) {
           <b class="num dir-buy">${useA2a ? `${t('省', 'Save')} ${money(a2aSavedUsd)} (-${tel.rfqDiscountBps}bps)` : t('已关', 'OFF')}</b>
         </div>
         <div class="v21-route-bar"><i class="rb-book" style="width:${bookSplitPct}%"></i><i class="rb-rfq" style="width:${rfqSplitPct}%"></i></div>
-      </div>
+      </div>`}
 
       <div class="dock-receipt" id="v16DockReceipt">
         <div class="kv">
@@ -3083,8 +3096,8 @@ function renderTwinExecutionDock(st, item, omitZoneD = false) {
           <strong class="num">${isBuy ? `${money(maxBuyUnits)} · ${money(st.balanceUsd)}` : money(heldUnits)}</strong>
         </div>
         <div class="kv">
-          <span>${t('预估滑点 / 路由', 'Est. Slippage / Route')}</span>
-          <strong class="num">${useA2a ? `<em class="v21-muted-strike">${rawSlipPct}%</em> → <b class="dir-buy">${estSlipPct}%</b> · SOR` : `${estSlipPct}% · Book`}</strong>
+          <span>${isGpu ? t('预估滑点 / 路由', 'Est. Slippage / Route') : t('成交方式', 'Execution')}</span>
+          <strong class="num">${!isGpu ? (mode === 'limit' && isBuy ? t('每日撮合 · 不超过限价', 'Daily auction · up to your limit') : t('每日撮合 · 最多偏离报价 2%', 'Daily auction · within 2% of quote')) : useA2a ? `<em class="v21-muted-strike">${rawSlipPct}%</em> → <b class="dir-buy">${estSlipPct}%</b> · SOR` : `${estSlipPct}% · Book`}</strong>
         </div>
         ${
           !isGpu && !isBuy
@@ -3137,7 +3150,7 @@ function renderTwinExecutionDock(st, item, omitZoneD = false) {
           </div>`
           )
           .join('')
-      : `<div class="dock-ledger-empty">${t('暂无条件委托（切换条件挂单或在托管模式输入指令）', 'No open conditional orders')}</div>`;
+      : `<div class="dock-ledger-empty">${t('暂无委托', 'No open orders')}</div>`;
   } else if (st.ledgerTab === 'fills') {
     ledgerBody = fillList.length
       ? fillList
@@ -3147,7 +3160,7 @@ function renderTwinExecutionDock(st, item, omitZoneD = false) {
           <div class="dock-ledger-row">
             <div>
               <b><span class="v16-side-tag ${f.side === 'buy' ? 'is-buy' : 'is-sell'}">${f.side === 'buy' ? 'Buy' : 'Sell'}</span> ${esc(f.assetName)}</b>
-              <small class="num">${esc(f.ts)} · ${esc(f.actor)}</small>
+              <small class="num">${esc(f.ts)} · ${esc(f.priceLabel)}${f.partial ? t(' · 部分成交', ' · partial') : ''} · ${esc(f.actor)}</small>
             </div>
             <strong class="num">${money(f.notionalUsd)}</strong>
           </div>`
@@ -3332,28 +3345,19 @@ export function renderV16App(st) {
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   const root = document.querySelector('#match-root');
   if (root) {
-    let savedTwin = null;
-    let savedLedger = null;
-    try {
-      savedTwin = JSON.parse(localStorage.getItem(TWIN_STORAGE_KEY) || 'null');
-      savedLedger = JSON.parse(localStorage.getItem(LEDGER_STORAGE_KEY) || 'null');
-    } catch {}
-
     const savedTheme = localStorage.getItem('market.theme') === 'dark' ? 'dark' : 'light';
     const savedLang = localStorage.getItem('market.lang') === 'en' ? 'en' : 'zh';
 
     const state = createInitialV16State({
       theme: savedTheme,
       lang: savedLang,
-      twinProfile: savedTwin && savedTwin.name ? savedTwin : null,
-      balanceUsd: Number.isFinite(savedLedger?.balanceUsd) ? savedLedger.balanceUsd : 50000,
-      positions: Array.isArray(savedLedger?.positions) ? savedLedger.positions : [],
-      openOrders: Array.isArray(savedLedger?.openOrders) ? savedLedger.openOrders : [],
-      fills: Array.isArray(savedLedger?.fills) ? savedLedger.fills : [],
+      balanceUsd: 0,
     });
 
+    const engine = createEngineClient(state);
     let sessionSeq = 0;
     let agentTimer = null;
+    const twinPanel = createTwinPanel({ state, engine, reload: () => reloadEngine() });
 
     function pushAgentLog(stage, textZh, textEn) {
       state.agentLog.unshift({ ts: nowClock(), stage, textZh, textEn });
@@ -3368,64 +3372,84 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       state.agentRunning = false;
     }
 
-    function executeProposal(prop, viaAuto = false) {
+    function say(text, tone = 'info') {
+      state.notice = text;
+      state.noticeTone = tone;
+    }
+
+    /** True when an order may be sent: signed in, Twin registered, company on the engine. */
+    function readyToTrade(listed) {
       const isZh = state.lang === 'zh';
-      const twin = getEffectiveTwin(state);
-      if (!twin) {
-        state.twinPromptHighlight = true;
-        state.notice = isZh ? '请先 3 秒命名并激活交易 Twin 再执行成交' : 'Activate your Twin first';
-        state.noticeTone = 'warn';
-        draw(state.selectedId ? 'v16TwinName' : 'v17HomeTwinName');
-        return false;
-      }
-      if (!prop || prop.payUsd > state.balanceUsd) {
-        stopAgentLoop();
-        state.notice = isZh ? '模拟余额不足，Agent 已自动暂停（点击详情页 +加资 补充）' : 'Insufficient balance; Agent paused';
-        state.noticeTone = 'warn';
-        pushAgentLog('GUARD', `${twin.name} 余额不足，风控护栏自动暂停交易`, `${twin.name} paused: insufficient balance`);
+      if (state.engineBusy) return false;
+      if (!listed) {
+        say(isZh ? '该标的还没接入交易引擎' : 'This asset is not on the trading engine yet', 'warn');
         draw();
         return false;
       }
-      state.balanceUsd -= prop.payUsd;
-      const key = prop.tab === 'gpu' ? `gpu:${prop.assetId}:${prop.mode}` : `cash:${prop.assetId}`;
-      let pos = state.positions.find((p) => p.key === key);
-      if (!pos) {
-        pos = {
-          key,
-          href: `#${prop.tab}/${encodeURIComponent(prop.assetId)}`,
-          name: prop.assetName,
-          tag: prop.tab === 'gpu' ? (prop.mode === 'profit_share' ? '70% Profit' : 'Fixed Lease') : 'Cashflow',
-          units: 0,
-          mode: prop.mode,
-        };
-        state.positions.unshift(pos);
+      if (!state.account?.user_id) {
+        say(isZh ? '请先登录再交易' : 'Sign in to trade', 'warn');
+        draw();
+        window.LokaAccount?.open();
+        return false;
       }
-      pos.units += prop.faceValue;
-      state.fills.unshift({
-        id: makeId('FL'),
-        ts: nowClock(),
-        assetName: prop.code || prop.assetName,
-        side: 'buy',
-        priceLabel: prop.priceLabel,
-        notionalUsd: prop.payUsd,
-        actor: viaAuto ? `${twin.name} (AUTO)` : twin.name,
-        href: `#${prop.tab}/${encodeURIComponent(prop.assetId)}`,
-      });
-      state.pendingProposal = null;
-      state.agentSessionFills += 1;
-      state.ledgerTab = 'positions';
-      pushAgentLog(
-        'BUY',
-        `${twin.name} ↔ ${prop.counterparty} · 成交 Buy ${prop.assetName} ${money(prop.payUsd)}（${prop.estGainLabel}）`,
-        `${twin.name} ↔ ${prop.counterparty} · Filled Buy ${prop.assetName} ${money(prop.payUsd)}`
-      );
-      state.notice = isZh
-        ? `⚡ ${twin.name} 已成交 Buy ${prop.assetName} · ${money(prop.payUsd)}（已写入持仓）`
-        : `⚡ ${twin.name} filled Buy ${prop.assetName} · ${money(prop.payUsd)}`;
-      state.noticeTone = 'ok';
-      persistLocal();
-      draw();
+      if (!getEffectiveTwin(state)) {
+        state.twinPromptHighlight = true;
+        say(isZh ? '请先注册 Twin 再交易' : 'Register your Twin first', 'warn');
+        draw(state.selectedId ? 'v16TwinName' : 'v17HomeTwinName');
+        return false;
+      }
       return true;
+    }
+
+    /** Runs one server action, then reloads the account so the page shows what the engine recorded. */
+    async function withEngine(action, done) {
+      if (state.engineBusy) return false;
+      const isZh = state.lang === 'zh';
+      state.engineBusy = true;
+      draw();
+      let ok = false;
+      try {
+        await action();
+        ok = true;
+      } catch (err) {
+        say(engineMessage(err, isZh), 'warn');
+      }
+      try {
+        await engine.refresh();
+      } catch (err) {
+        if (ok) say(isZh ? '已提交，但列表没有刷新成功，请刷新页面' : 'Submitted, but the lists did not refresh. Reload the page.', 'warn');
+      }
+      state.engineBusy = false;
+      state.review = false;
+      if (ok) done?.();
+      draw();
+      return ok;
+    }
+
+    function submitOrder({ assetId, assetName, side, face, limitPer1000 = null }) {
+      const isZh = state.lang === 'zh';
+      return withEngine(
+        () => engine.placeOrder({ assetId, side, face, limitPer1000 }),
+        () => {
+          state.ledgerTab = 'orders';
+          state.bottomTab = 'orders';
+          say(
+            isZh
+              ? `✓ 已提交 ${side === 'buy' ? 'Buy' : 'Sell'} ${assetName} ${money(face)}，等待每日撮合，现在还没有成交`
+              : `✓ ${side === 'buy' ? 'Buy' : 'Sell'} ${assetName} ${money(face)} submitted. It waits for the daily auction and is not filled yet.`,
+            'ok'
+          );
+        }
+      );
+    }
+
+    async function executeProposal(prop) {
+      const asset = prop && buildCashflowRows(state.projects).find((p) => p.id === prop.assetId);
+      if (!readyToTrade(prop?.tab === 'cash' && asset?.engineListed)) return;
+      if (await submitOrder({ assetId: prop.assetId, assetName: prop.assetName, side: 'buy', face: prop.faceValue })) {
+        state.pendingProposal = null;
+        draw();
+      }
     }
 
     function runAgentTick(forceManualStep = false) {
@@ -3454,9 +3478,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         `${twin.name} ↔ ${prop.counterparty} · 询价 ${prop.priceLabel}，${prop.reason}`,
         `${twin.name} ↔ ${prop.counterparty} · Quote ${prop.priceLabel}, ${prop.reason}`
       );
-      if (state.execMode === 'managed') {
-        executeProposal(prop, true);
-      } else {
+      {
+        // Every order needs the user's own approval; the Twin never spends on its own.
         state.pendingProposal = prop;
         state.notice = state.lang === 'zh'
           ? `✦ ${twin.name} 发现机会：Buy ${prop.assetName}（${prop.estGainLabel}），请点击右侧「批准由 Agent 成交」`
@@ -3475,35 +3498,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         draw(state.selectedId ? 'v16TwinName' : 'v17HomeTwinName');
         return;
       }
-      stopAgentLoop();
-      state.execMode = 'managed';
-      state.agentRunning = true;
-      state.agentSessionFills = 0;
-      pushAgentLog(
-        'SCAN',
-        `${twin.name} 启动全自动交易引擎（策略：${AGENT_STRATEGIES.find((x) => x.id === state.agentStrategy)?.nameZh || '双引擎'} · 单笔上限 ${money(state.managedCapUsd)}）`,
-        `${twin.name} started autonomous trading engine (cap ${money(state.managedCapUsd)})`
-      );
-      runAgentTick(true);
-      agentTimer = setInterval(() => {
-        if (document.hidden || !state.agentRunning) return;
-        runAgentTick(false);
-      }, 3600);
-    }
-
-    function persistLocal() {
-      try {
-        if (state.twinProfile) localStorage.setItem(TWIN_STORAGE_KEY, JSON.stringify(state.twinProfile));
-        localStorage.setItem(
-          LEDGER_STORAGE_KEY,
-          JSON.stringify({
-            balanceUsd: state.balanceUsd,
-            positions: state.positions.slice(0, 30),
-            openOrders: state.openOrders.slice(0, 30),
-            fills: state.fills.slice(0, 40),
-          })
-        );
-      } catch {}
+      say(state.lang === 'zh' ? '自动连续交易还没接入引擎，每笔委托都需要你确认' : 'Continuous auto-trading is not connected. Each order needs your approval.', 'warn');
+      draw();
     }
 
     function parseHash() {
@@ -3531,10 +3527,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     }
 
     function draw(preserveInputId = null) {
+      engine.syncBalance();
       applyDocAttrs();
       const activeId = preserveInputId || document.activeElement?.id;
       const selStart = document.activeElement?.selectionStart ?? null;
       root.innerHTML = renderV16App(state);
+      twinPanel.update();
       if (activeId && ['v16TwinName', 'v16ManagedCmd'].includes(activeId)) {
         const el = document.getElementById(activeId);
         if (el) {
@@ -3615,20 +3613,20 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       const isZh = state.lang === 'zh';
       const item = currentAsset();
       if (!item) return;
-      const twin = getEffectiveTwin(state);
-      if (!twin) {
-        state.twinPromptHighlight = true;
-        state.notice = isZh ? '请先在上方 3 秒注册 Twin 名称再执行交易' : 'Register your Twin above first to execute';
-        state.noticeTone = 'warn';
-        draw('v16TwinName');
+      const isGpu = Boolean(item.gpu);
+      if (!readyToTrade(!isGpu && item.engineListed)) return;
+      if (state.stressRatio !== 1) {
+        state.stressRatio = 1;
+        state.review = false;
+        say(isZh ? '压力测试已关闭，已恢复引擎报价，请核对后再提交' : 'Stress test turned off. Check the engine price, then submit again.', 'info');
+        draw();
         return;
       }
-
-      const isGpu = Boolean(item.gpu);
       const isBuy = state.side === 'buy';
-      const mode = isGpu ? state.computeMode || item.defaultMode || 'profit_share' : isBuy ? state.orderType || 'market' : 'market';
+      const mode = isBuy ? state.orderType || 'market' : 'market';
       const rawAmt = Number(state.amount);
-      if (!Number.isFinite(rawAmt) || rawAmt < 1000 || rawAmt % 1000 !== 0 || rawAmt > 10000000) {
+      const sellAll = !isBuy && rawAmt > 0 && rawAmt === state.positions.find((p) => p.key === `cash:${item.id}`)?.units;
+      if (!sellAll && (!Number.isFinite(rawAmt) || rawAmt < 1000 || rawAmt % 1000 !== 0 || rawAmt > 10000000)) {
         state.notice = isZh ? '请输入 $1,000 整数倍的有效金额' : 'Enter a valid multiple of $1,000';
         state.noticeTone = 'warn';
         draw();
@@ -3643,108 +3641,27 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         return;
       }
 
-      // Limit order for cashflow Buy -> adds to openOrders ('委托')
-      if (!isGpu && mode === 'limit' && isBuy) {
+      let limitPer1000 = null;
+      if (mode === 'limit') {
         const rawTrig = Number(state.limitBuyPer1000);
         if (!Number.isFinite(rawTrig) || rawTrig < 500 || rawTrig > 995) {
-          state.notice = isZh ? '触发价需在 $500–$995 之间' : 'Trigger price must be between $500 and $995';
+          state.notice = isZh ? '限价需在 $500–$995 之间' : 'The limit must be between $500 and $995';
           state.noticeTone = 'warn';
           draw();
           return;
         }
-        const trigger = Math.round(rawTrig);
-        const estPay = Math.round((trigger * size) / 1000);
-        if (estPay > state.balanceUsd) {
-          state.notice = isZh ? '模拟余额不足，无法挂入该条件单' : 'Insufficient balance for limit order';
-          state.noticeTone = 'warn';
-          draw();
-          return;
-        }
-        state.openOrders.unshift({
-          id: makeId('ORD'),
-          assetId: item.id,
-          assetName: item.name,
-          side: 'buy',
-          faceValue: size,
-          triggerPer1000: trigger,
-          ruleLabel: `Buy ≤ $${trigger}`,
-          ts: nowClock(),
-        });
-        state.ledgerTab = 'orders';
-        state.review = false;
-        state.notice = isZh
-          ? `已挂入条件单：${item.name} Buy/$1K ≤ $${trigger} 自动买入 ${money(size)}`
-          : `Limit order armed: Buy ${money(size)} ${item.name} at <= $${trigger}`;
-        state.noticeTone = 'ok';
-        persistLocal();
-        draw();
-        return;
+        limitPer1000 = Math.round(rawTrig);
       }
 
       if (!state.review) {
         state.review = true;
-        state.notice = isZh ? '再次点击下方按钮确认本页模拟成交（不发生真实资金划转）' : 'Click again to confirm simulated execution';
+        state.notice = isZh ? '再次点击按钮，授权 Twin 提交这一笔模拟委托（不发生真实资金划转）' : 'Click again to let your Twin submit this one simulated order';
         state.noticeTone = 'info';
         draw();
         return;
       }
 
-      const proj = isGpu ? computeGpuLoanProjection(item, size, mode, state.residualPct) : null;
-      const payUsd = isGpu ? size : Math.round((pr.buyPer1000 * size) / 1000);
-      const exitUsd = isGpu ? proj.instantSellUsd : Math.round((pr.sellPer1000 * size) / 1000);
-      const posKey = isGpu ? `gpu:${item.id}:${mode}` : `cash:${item.id}`;
-      let pos = state.positions.find((p) => p.key === posKey);
-
-      if (isBuy) {
-        if (payUsd > state.balanceUsd) {
-          state.notice = isZh ? '模拟余额不足，点击顶部 +加资 补充体验余额' : 'Insufficient simulated balance';
-          state.noticeTone = 'warn';
-          draw();
-          return;
-        }
-        state.balanceUsd -= payUsd;
-        if (!pos) {
-          pos = {
-            key: posKey,
-            href: `#${isGpu ? 'gpu' : 'cash'}/${encodeURIComponent(item.id)}`,
-            name: isGpu ? (isZh ? item.nameZh : item.nameEn) : item.name,
-            tag: isGpu ? (mode === 'profit_share' ? '70% Profit' : `${item.tenorMonths}m Lease`) : 'Cashflow',
-            units: 0,
-            mode,
-          };
-          state.positions.unshift(pos);
-        }
-        pos.units += size;
-      } else {
-        if (!pos || pos.units < size) {
-          state.notice = isZh ? '持仓不足，无法卖出该面值' : 'Insufficient position to sell';
-          state.noticeTone = 'warn';
-          draw();
-          return;
-        }
-        pos.units -= size;
-        state.balanceUsd += exitUsd;
-        state.positions = state.positions.filter((p) => p.units > 0);
-      }
-
-      state.fills.unshift({
-        id: makeId('FL'),
-        ts: nowClock(),
-        assetName: isGpu ? item.code : item.name,
-        side: state.side,
-        priceLabel: isGpu ? `${proj.estAprPct}% APR` : `$${isBuy ? pr.buyPer1000 : pr.sellPer1000}`,
-        notionalUsd: isBuy ? payUsd : exitUsd,
-        actor: twin.name,
-        href: `#${isGpu ? 'gpu' : 'cash'}/${encodeURIComponent(item.id)}`,
-      });
-      state.review = false;
-      state.ledgerTab = 'positions';
-      state.notice = isZh
-        ? `✓ ${twin.name} 已模拟成交 ${isBuy ? 'Buy' : 'Sell'} ${isGpu ? item.code : item.name} · ${money(isBuy ? payUsd : exitUsd)}`
-        : `✓ ${twin.name} filled simulated ${isBuy ? 'Buy' : 'Sell'} ${money(isBuy ? payUsd : exitUsd)}`;
-      state.noticeTone = 'ok';
-      persistLocal();
-      draw();
+      submitOrder({ assetId: item.id, assetName: item.name, side: state.side, face: size, limitPer1000 });
     }
 
     root.addEventListener('click', (e) => {
@@ -3777,6 +3694,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       }
       if (a === 'lang') {
         state.lang = state.lang === 'zh' ? 'en' : 'zh';
+        engine.relabel();
         localStorage.setItem('market.lang', state.lang);
         draw();
         return;
@@ -3956,11 +3874,13 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         return;
       }
       if (a === 'sim-topup') {
-        state.balanceUsd += 25000;
-        state.notice = state.lang === 'zh' ? '已补充 +$25,000 模拟余额' : 'Added +$25,000 simulated USD';
-        state.noticeTone = 'ok';
-        persistLocal();
-        draw();
+        const item = currentAsset();
+        if (!readyToTrade(item && !item.gpu && item.engineListed)) return;
+        withEngine(() => engine.topUp(item.id), () => say(state.lang === 'zh' ? '已补充 +$25,000 模拟余额' : 'Added +$25,000 simulated USD', 'ok'));
+        return;
+      }
+      if (a === 'twin-panel') {
+        twinPanel.open();
         return;
       }
       if (a === 'focus-twin') {
@@ -4084,16 +4004,13 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       }
       if (a === 'kill-managed') {
         stopAgentLoop();
-        const autoCount = state.openOrders.filter((o) => String(o.id).startsWith('AUTO-')).length;
-        state.openOrders = state.openOrders.filter((o) => !String(o.id).startsWith('AUTO-'));
         state.pendingProposal = null;
         state.execMode = 'confirm';
-        pushAgentLog('GUARD', `■ 急停触发：已停止自动交易并撤销 ${autoCount} 笔挂单`, `■ Kill-switch: halted trading & cancelled ${autoCount} orders`);
+        pushAgentLog('GUARD', '■ 已停止 Twin 提案，已提交的委托不受影响', '■ Twin proposals stopped; submitted orders are unchanged');
         state.notice = state.lang === 'zh'
-          ? `■ 急停生效：已停止 Agent 自动交易并撤销 ${autoCount} 笔自动委托`
-          : `■ Kill-switch active: stopped Agent and cancelled ${autoCount} orders`;
+          ? '■ 已停止 Twin 提案。已提交的委托请在委托列表里撤单'
+          : '■ Twin proposals stopped. Cancel submitted orders in the order list.';
         state.noticeTone = 'warn';
-        persistLocal();
         draw();
         return;
       }
@@ -4127,11 +4044,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         return;
       }
       if (a === 'cancel-order') {
-        state.openOrders = state.openOrders.filter((o) => o.id !== v);
-        state.notice = state.lang === 'zh' ? '条件委托已撤销' : 'Limit order cancelled';
-        state.noticeTone = 'info';
-        persistLocal();
-        draw();
+        withEngine(() => engine.cancel(v), () => say(state.lang === 'zh' ? '委托已撤销' : 'Order cancelled', 'info'));
         return;
       }
       if (a === 'quick-sell') {
@@ -4226,11 +4139,17 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         const rawName = (inputEl?.value || '').trim();
         const cleanName = rawName || 'sepera.twin';
         const formatted = cleanName.includes('.') ? cleanName : `${cleanName}.twin`;
-        state.twinProfile = {
-          name: formatted,
-          riskTier: state.twinRiskDraft || 'balanced',
-          registeredAt: new Date().toISOString(),
-        };
+        if (!state.account?.user_id) {
+          say(state.lang === 'zh' ? '请先登录，Twin 会绑定到你的账号' : 'Sign in first. Your Twin belongs to your account.', 'warn');
+          draw();
+          window.LokaAccount?.open();
+          return;
+        }
+        const owner = state.account.user_id;
+        withEngine(async () => {
+          const { twin } = await engine.saveTwin(formatted, state.twinRiskDraft || 'balanced');
+          if (state.account?.user_id === owner) state.account.twin = twin;
+        }, () => {
         state.twinEditOpen = false;
         state.twinPromptHighlight = false;
         state.twinNameDraft = formatted;
@@ -4238,16 +4157,15 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
         const firstProp = buildAgentTradeProposal(state, currentAsset() || null);
         if (firstProp) {
           state.pendingProposal = firstProp;
-          pushAgentLog('INIT', `${formatted} 身份已解封 · 注入 $50,000 模拟资金并锁定 -40% 熔断护栏`, `${formatted} unsealed · $50,000 SIM loaded & -40% guard armed`);
+          pushAgentLog('INIT', `${formatted} 身份已解封 · 已绑定当前账号`, `${formatted} linked to this account`);
           pushAgentLog('SCAN', `${formatted} 扫描 13 现金流池 + 4 算力池，锁定最优折价 ${firstProp.assetName}`, `${formatted} scanned 17 pools -> top arb ${firstProp.assetName}`);
           pushAgentLog('A2A', `${formatted} ⇄ ${firstProp.counterparty} · 首次询价完成（${firstProp.priceLabel}），等待一键批准`, `${formatted} ⇄ ${firstProp.counterparty} · First quote ready (${firstProp.priceLabel})`);
         }
         state.notice = state.lang === 'zh'
-          ? `⚡ Twin「${formatted}」已觉醒并完成首轮全市场扫描，右侧已生成首笔实盘提案`
-          : `⚡ Twin "${formatted}" awakened — first live proposal ready`;
+          ? `✓ Twin「${formatted}」已绑定到你的账号`
+          : `✓ Twin "${formatted}" is linked to your account`;
         state.noticeTone = 'ok';
-        persistLocal();
-        draw();
+        });
       } else if (e.target.id === 'v17HomeAiForm') {
         e.preventDefault();
         const txt = (document.getElementById('v17HomeAiInput')?.value || '').trim();
@@ -4305,6 +4223,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
           return;
         }
 
+        if (!readyToTrade(!item.gpu && item.engineListed)) return;
         let ruleLabel = '';
         let trig = 0;
         if (item.gpu) {
@@ -4319,24 +4238,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
           ruleLabel = `Buy ≤ $${trig}`;
         }
 
-        state.openOrders.unshift({
-          id: makeId('AUTO'),
-          assetId: item.id,
-          assetName: item.gpu ? item.code : item.name,
-          side: 'buy',
-          faceValue: fv,
-          triggerPer1000: trig,
-          ruleLabel,
-          ts: nowClock(),
-        });
         state.managedCmdDraft = '';
-        state.ledgerTab = 'orders';
-        state.notice = state.lang === 'zh'
-          ? `✓ 已写入托管条件单：${ruleLabel} 自动 Buy ${money(fv)}`
-          : `✓ Managed rule armed: ${ruleLabel} · Buy ${money(fv)}`;
-        state.noticeTone = 'ok';
-        persistLocal();
-        draw();
+        submitOrder({ assetId: item.id, assetName: item.name, side: 'buy', face: fv, limitPer1000: trig });
       }
     });
 
@@ -4424,14 +4327,33 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       try {
         const r = await fetch('/api/v2/rounds/account', { cache: 'no-store' });
         if (v !== sessionSeq) return;
-        state.account = r.ok ? await r.json() : null;
+        const next = r.ok ? await r.json() : null;
+        if (v !== sessionSeq) return;
+        if (next?.user_id !== state.account?.user_id) {
+          state.review = false;
+          state.pendingProposal = null;
+          state.notice = '';
+        }
+        state.account = next;
+        engine.clear();
         draw();
       } catch {
-        if (v === sessionSeq) {
-          state.account = null;
-          draw();
-        }
+        if (v !== sessionSeq) return;
+        state.account = null;
+        engine.clear();
+        draw();
       }
+      await reloadEngine();
+    }
+
+    async function reloadEngine() {
+      try {
+        await engine.refresh();
+      } catch (err) {
+        if (err?.code === 'SIGN_IN_REQUIRED') state.account = null;
+        say(engineMessage(err, state.lang === 'zh'), 'warn');
+      }
+      draw();
     }
 
     async function loadDiscovery() {
@@ -4448,7 +4370,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
           return [{ ...p, date: o.metric_date || '—', basis: o.metric_basis || 'Verified' }];
         });
         if (rows.length > 0) {
-          state.projects = rows;
+          engine.setProjects(rows);
           state.dataSource = 'LIVE';
         }
       } catch {
@@ -4542,8 +4464,23 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     }
 
     window.addEventListener('loka:session-change', loadIdentity);
+    window.addEventListener('loka:auction', async (e) => {
+      const waiting = new Set(state.openOrders.map((o) => o.id));
+      await reloadEngine();
+      const mine = state.fills.filter((f) => waiting.has(f.id));
+      const done = mine.filter((f) => f.notionalUsd > 0).length;
+      const isZh = state.lang === 'zh';
+      if (done) state.ledgerTab = state.bottomTab = 'fills';
+      say(
+        mine.length
+          ? isZh ? `${e.detail.day} 撮合完成：你的 ${mine.length} 笔委托里有 ${done} 笔成交` : `${e.detail.day} auction done: ${done} of your ${mine.length} orders filled`
+          : isZh ? `${e.detail.day} 撮合完成，你没有等待中的委托` : `${e.detail.day} auction done. You had no waiting orders.`,
+        done || !mine.length ? 'ok' : 'warn'
+      );
+      draw();
+    });
     syncFromHash(true);
-    loadIdentity();
+    loadIdentity().then(() => twinPanel.fromAddress());
     loadDiscovery();
     setInterval(runLightweightTelemetryTick, 2400);
   }

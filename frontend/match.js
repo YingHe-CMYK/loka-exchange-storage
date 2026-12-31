@@ -543,8 +543,336 @@ function computeGpuAiTelemetry(pool, residualPct = 50) {
   };
 }
 
+// ../web/match-v12/engine-client.js
+var PRICE_ONE = 1e4, usd = (cents) => Math.floor(cents) / 100, per1000 = (e4) => `$${(e4 / 10).toFixed(1).replace(/\.0$/, "")}`, MESSAGES = {
+  SIGN_IN_REQUIRED: ["\u8BF7\u5148\u767B\u5F55", "Sign in first"],
+  TWIN_REQUIRED: ["\u8BF7\u5148\u6CE8\u518C Twin", "Register your Twin first"],
+  INVALID_TWIN_NAME: ["Twin \u540D\u79F0\u53EA\u80FD\u7528\u6587\u5B57\u3001\u6570\u5B57\u3001\u7A7A\u683C\u3001\u70B9\u3001\u6A2A\u7EBF\u548C\u4E0B\u5212\u7EBF\uFF0C\u6700\u591A 32 \u4E2A\u5B57\u7B26", "Use up to 32 letters, numbers, spaces, dots, hyphens or underscores"],
+  INSUFFICIENT_BALANCE: ["\u53EF\u7528\u4F59\u989D\u6216\u6301\u4ED3\u4E0D\u8DB3\uFF08\u672A\u64AE\u5408\u7684\u59D4\u6258\u4E5F\u4F1A\u5360\u7528\u989D\u5EA6\uFF09", "Not enough available balance or units. Open orders also reserve them."],
+  OPPOSITE_ORDER_OPEN: ["\u8FD9\u5BB6\u516C\u53F8\u8FD8\u6709\u53CD\u65B9\u5411\u7684\u59D4\u6258\uFF0C\u8BF7\u5148\u64A4\u5355", "Cancel your open orders on the other side first"],
+  MARKET_HALTED: ["\u8FD9\u5BB6\u516C\u53F8\u5DF2\u6682\u505C\u4EA4\u6613", "Trading is halted for this company"],
+  MARKET_NOT_OPEN: ["\u8FD9\u5BB6\u516C\u53F8\u76EE\u524D\u4E0D\u63A5\u53D7\u59D4\u6258", "This company is not accepting orders"],
+  NO_PRICE: ["\u5F15\u64CE\u4ECA\u5929\u6CA1\u6709\u62A5\u4EF7\uFF0C\u8BF7\u6539\u7528\u9650\u4EF7\u59D4\u6258", "The engine has no price today. Use a limit order."],
+  ASSET_NOT_LISTED: ["\u8FD9\u4E2A\u6807\u7684\u8FD8\u6CA1\u63A5\u5165\u4EA4\u6613\u5F15\u64CE", "This asset is not on the trading engine yet"],
+  ORDER_CLOSED: ["\u8FD9\u7B14\u59D4\u6258\u5DF2\u7ECF\u64AE\u5408\u6216\u5173\u95ED\uFF0C\u4E0D\u80FD\u64A4\u9500", "This order has already been matched or closed"],
+  ORDER_UNCONFIRMED: ["\u5F15\u64CE\u8FD8\u6CA1\u6709\u786E\u8BA4\u8FD9\u7B14\u59D4\u6258\uFF0C\u8BF7\u5148\u770B\u59D4\u6258\u5217\u8868\uFF0C\u4E0D\u8981\u91CD\u590D\u63D0\u4EA4", "The engine has not confirmed this order yet. Check your orders before sending another."],
+  TWIN_NOT_CONNECTED: ["\u5206\u8EAB\u6CA1\u6709\u8FDE\u63A5\uFF0C\u8BF7\u91CD\u65B0\u8FDE\u63A5", "Your Twin is not connected. Connect it again."],
+  TWIN_ALREADY_CONNECTED: ["\u5DF2\u7ECF\u8FDE\u63A5\u4E86\u4E00\u4E2A\u5206\u8EAB\uFF0C\u8BF7\u5148\u65AD\u5F00", "A Twin is already connected. Disconnect it first."],
+  TWIN_CONNECT_OFF: ["\u8FD9\u91CC\u8FD8\u6CA1\u5F00\u901A\u5206\u8EAB\u8FDE\u63A5", "Connecting a Twin is not available here yet"],
+  REQUEST_CLOSED: ["\u8FD9\u4E2A\u8BF7\u6C42\u5DF2\u7ECF\u5904\u7406\u8FC7\u6216\u8FC7\u671F\u4E86", "This request was already answered or has expired"],
+  INVALID_LIMITS: ["\u8BF7\u68C0\u67E5\u9650\u989D\uFF1A\u6BCF\u5929\u4E0A\u9650\u4E0D\u80FD\u5C0F\u4E8E\u5355\u7B14\u4E0A\u9650\uFF0C\u81F3\u5C11\u9009\u4E00\u5BB6\u516C\u53F8\u548C\u4E00\u4E2A\u64CD\u4F5C\uFF0C\u6700\u957F 30 \u5929", "Check the limits: the daily limit must not be below the limit per order, choose at least one company and one action, 30 days at most"],
+  TOO_MANY_REQUESTS: ["\u64CD\u4F5C\u592A\u9891\u7E41\uFF0C\u8BF7\u4E00\u5206\u949F\u540E\u518D\u8BD5", "Too many requests. Try again in a minute."],
+  ENGINE_OFFLINE: ["\u4EA4\u6613\u5F15\u64CE\u6CA1\u6709\u54CD\u5E94\uFF0C\u8BF7\u5237\u65B0\u59D4\u6258\u5217\u8868\u786E\u8BA4\u540E\u518D\u8BD5", "The trading engine did not answer. Check your orders before trying again."]
+};
+function engineMessage(err, isZh) {
+  let known = MESSAGES[err?.code];
+  return known ? known[isZh ? 0 : 1] : isZh ? "\u6CA1\u6709\u63D0\u4EA4\u6210\u529F\uFF0C\u8BF7\u5148\u67E5\u770B\u59D4\u6258\u5217\u8868\uFF0C\u518D\u91CD\u8BD5" : "That did not go through. Check your orders, then try again.";
+}
+async function call(path, body) {
+  let response = await fetch(path, body ? { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : { credentials: "same-origin", cache: "no-store" }), data = await response.json().catch(() => ({}));
+  if (!response.ok) throw Object.assign(new Error(data.error || "Request failed"), { code: data.code, answered: !0 });
+  return data;
+}
+function withEnginePrices(projects, markets) {
+  let byId = new Map(markets.map((m) => [m.asset_id, m]));
+  return projects.map((p) => {
+    let m = byId.get(p.domain);
+    if (!m) return { ...p, engineListed: !1 };
+    let next = { ...p, engineListed: !0, engine: m };
+    return m.ask_e4 && m.months_to_repay && (next.unpaidMonthsBase = m.months_to_repay, next.q = Math.pow(m.ask_e4 / PRICE_ONE, 1 / computePoolPricing(next, 1).t)), next;
+  });
+}
+function toLedger({ markets, orders }, isZh) {
+  let href = (id) => `#cash/${encodeURIComponent(id)}`, positions = markets.filter((m) => m.face_cents > 0).map((m) => ({
+    key: `cash:${m.asset_id}`,
+    href: href(m.asset_id),
+    name: m.name,
+    tag: "Cashflow",
+    mode: "market",
+    units: usd(m.face_cents),
+    markUsd: m.bid_e4 ? usd(m.face_cents * m.bid_e4 / PRICE_ONE) : null
+  })), openOrders = orders.filter((o) => o.status === "open").map((o) => ({
+    id: o.id,
+    assetId: o.asset_id,
+    assetName: o.asset_name,
+    side: o.side,
+    faceValue: usd(o.face_cents),
+    triggerPer1000: o.limit_e4 / 10,
+    ts: new Date(o.created_at).toLocaleTimeString(isZh ? "zh-CN" : "en-US", { hour12: !1 }),
+    ruleLabel: `${o.side === "buy" ? "Buy \u2264" : "Sell \u2265"} ${per1000(o.limit_e4)}`
+  })), fills = orders.filter((o) => ["filled", "partial", "unfilled"].includes(o.status)).map((o) => {
+    let cash = o.fills.reduce((n, f) => n + f.cash_cents, 0);
+    return {
+      id: o.id,
+      ts: o.run_day || "\u2014",
+      assetName: o.asset_name,
+      side: o.side,
+      href: href(o.asset_id),
+      priceLabel: o.filled_cents > 0 ? per1000(cash / o.filled_cents * PRICE_ONE) : isZh ? "\u672A\u6210\u4EA4" : "Unfilled",
+      notionalUsd: usd(cash),
+      actor: o.by_twin ? "Twin" : isZh ? "\u672C\u4EBA" : "You",
+      partial: o.status === "partial"
+    };
+  });
+  return { positions, openOrders, fills };
+}
+function createEngineClient(state) {
+  let markets = [], portfolio = null, baseProjects = null, unanswered = null, seq = 0;
+  function apply() {
+    baseProjects ??= state.projects, state.projects = withEnginePrices(baseProjects, markets), Object.assign(state, toLedger(portfolio ?? { markets: [], orders: [] }, state.lang === "zh")), this.syncBalance();
+  }
+  return {
+    setProjects(rows) {
+      baseProjects = rows, apply.call(this);
+    },
+    /** The engine keeps simulated cash per company: show the open company's, or the total on the list page. */
+    syncBalance() {
+      let mine = portfolio?.markets ?? [], one = state.selectedId && mine.find((m) => m.asset_id === state.selectedId);
+      state.balanceUsd = Math.floor(usd(one ? one.available_cash_cents : state.selectedId ? 0 : mine.reduce((n, m) => n + m.available_cash_cents, 0)));
+    },
+    async refresh() {
+      let mine = seq += 1, signedIn = !!state.account?.user_id, data = await call(signedIn ? "/api/trade/portfolio" : "/api/trade/markets");
+      mine !== seq || signedIn !== !!state.account?.user_id || (markets = data.markets, portfolio = signedIn ? data : null, signedIn && (state.account.twin = data.twin), apply.call(this));
+    },
+    /** Hide the previous account immediately, before the next one has loaded. */
+    clear() {
+      seq += 1, portfolio = null, unanswered = null, apply.call(this);
+    },
+    relabel() {
+      apply.call(this);
+    },
+    async placeOrder({ assetId, side, face, limitPer1000 = null }) {
+      let order = { asset_id: assetId, side, face_usd: face, limit_per_1000: limitPer1000, via: "twin" }, same = JSON.stringify(order), key = unanswered?.same === same ? unanswered.key : crypto.randomUUID();
+      unanswered = { same, key };
+      try {
+        let result = await call("/api/trade/orders", { ...order, client_key: key });
+        return unanswered = null, result.order;
+      } catch (err) {
+        throw err.answered && err.code !== "ORDER_UNCONFIRMED" && (unanswered = null), err;
+      }
+    },
+    cancel: (id) => call(`/api/trade/orders/${encodeURIComponent(id)}/cancel`, {}),
+    saveTwin: (name, riskTier) => call("/api/trade/twin", { name, risk_tier: riskTier }),
+    twin: {
+      async refresh() {
+        let who = state.account?.user_id, { twin } = await call("/api/trade/twin");
+        who && state.account?.user_id === who && (state.account.twin = twin);
+      },
+      connect: () => call("/api/trade/twin/connect", {}),
+      disconnect: () => call("/api/trade/twin/disconnect", {}),
+      setMode: (settings) => call("/api/trade/twin/mode", settings),
+      answer: (id, choice) => call(`/api/trade/proposals/${encodeURIComponent(id)}/${choice}`, {})
+    },
+    topUp: (assetId) => call("/api/trade/top-up", { asset_id: assetId })
+  };
+}
+
+// ../web/match-v12/twin-panel.js
+var POLL_MS = 15e3, usd2 = (cents) => `$${(cents / 100).toLocaleString("en-US", { maximumFractionDigits: 2 })}`, per10002 = (e4) => `$${(e4 / 10).toLocaleString("en-US")}`, RESULTS = {
+  connected: ["\u5206\u8EAB\u5DF2\u8FDE\u63A5\u3002\u5B83\u73B0\u5728\u53EF\u4EE5\u770B\u4F60\u7684\u6A21\u62DF\u6301\u4ED3\uFF0C\u4E0B\u5355\u524D\u4F1A\u5148\u95EE\u4F60\u3002", "Twin connected. It can see your simulated holdings and will ask before every order.", "ok"],
+  denied: ["\u4F60\u6CA1\u6709\u540C\u610F\u6388\u6743\uFF0C\u5206\u8EAB\u6CA1\u6709\u8FDE\u63A5\u3002", "You did not allow access, so no Twin was connected.", "warn"],
+  expired: ["\u8FD9\u6B21\u8FDE\u63A5\u5DF2\u8FC7\u671F\uFF0C\u6216\u767B\u5F55\u7684\u8D26\u53F7\u53D8\u4E86\uFF0C\u8BF7\u91CD\u65B0\u8FDE\u63A5\u3002", "This attempt expired or your account changed. Connect again.", "warn"],
+  "in-use": ["\u8FD9\u4E2A\u5206\u8EAB\u5DF2\u7ECF\u8FDE\u63A5\u4E86\u53E6\u4E00\u4E2A\u4EA4\u6613\u6240\u8D26\u53F7\uFF0C\u8BF7\u5148\u5728\u90A3\u4E2A\u8D26\u53F7\u91CC\u65AD\u5F00\u3002", "This Twin is already connected to another exchange account. Disconnect it there first.", "warn"],
+  scopes: ["LokaChat \u6CA1\u6709\u7ED9\u51FA\u9700\u8981\u7684\u6743\u9650\uFF0C\u5206\u8EAB\u6CA1\u6709\u8FDE\u63A5\u3002", "LokaChat did not grant the access we need, so no Twin was connected.", "warn"],
+  failed: ["\u6CA1\u6709\u8FDE\u63A5\u6210\u529F\uFF0C\u8BF7\u7A0D\u540E\u518D\u8BD5\u3002", "Could not connect. Try again later.", "warn"]
+}, HOLDS = {
+  company_not_allowed: ["\u8FD9\u5BB6\u516C\u53F8\u4E0D\u5728\u81EA\u52A8\u64CD\u4F5C\u7684\u8303\u56F4\u91CC", "This company is outside your automatic limits"],
+  side_not_allowed: ["\u81EA\u52A8\u64CD\u4F5C\u6CA1\u6709\u5141\u8BB8\u8FD9\u4E2A\u65B9\u5411", "Your automatic limits do not allow this side"],
+  over_order_limit: ["\u8D85\u8FC7\u4E86\u5355\u7B14\u4E0A\u9650", "Above your limit per order"],
+  over_daily_limit: ["\u8D85\u8FC7\u4E86\u4ECA\u5929\u7684\u4E0A\u9650", "Above your daily limit"],
+  price_too_far: ["\u9650\u4EF7\u79BB\u5F53\u524D\u62A5\u4EF7\u592A\u8FDC", "The limit price is too far from the current quote"]
+}, STATUS = {
+  submitting: ["\u6B63\u5728\u63D0\u4EA4", "Submitting"],
+  submitted: ["\u5DF2\u63D0\u4EA4", "Submitted"],
+  rejected: ["\u5DF2\u62D2\u7EDD", "Declined"],
+  expired: ["\u5DF2\u8FC7\u671F", "Expired"],
+  cancelled: ["\u5DF2\u53D6\u6D88", "Cancelled"],
+  failed: ["\u6CA1\u6709\u63D0\u4EA4\u6210\u529F", "Not submitted"]
+}, CSS = `
+.twin-panel{width:min(560px,calc(100vw - 24px));max-height:calc(100dvh - 48px);padding:0;border:1px solid var(--line-default);border-radius:12px;background:var(--bg-canvas);color:var(--ink-primary);font:14px/1.6 var(--font-sans)}
+.twin-panel::backdrop{background:rgba(0,0,0,.45)}
+.twin-panel section{padding:16px 20px;border-top:1px solid var(--line-default)}
+.twin-panel header{display:flex;justify-content:space-between;align-items:center;padding:14px 20px}
+.twin-panel h2{margin:0;font-size:17px}.twin-panel h3{margin:0 0 8px;font-size:14px}.twin-panel p{margin:0 0 10px}
+.twin-panel .tp-muted{color:var(--ink-muted);font-size:13px}
+.twin-panel button{min-height:36px;padding:0 14px;border:1px solid var(--line-strong);border-radius:8px;background:transparent;color:inherit;font:inherit;cursor:pointer}
+.twin-panel button.tp-main{background:var(--accent-solid);color:var(--accent-ink);border-color:var(--accent-solid)}
+.twin-panel button:disabled{opacity:.5;cursor:default}
+.twin-panel :is(button,input):focus-visible{outline:2px solid var(--ink-primary);outline-offset:2px}
+.twin-panel .tp-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.twin-panel .tp-card{padding:12px 14px;margin-bottom:10px;border:1px solid var(--line-strong);border-radius:10px;overflow-wrap:anywhere}
+.twin-panel .tp-card b{font-size:15px}
+.twin-panel ul{margin:0;padding:0;list-style:none}.twin-panel li{display:flex;justify-content:space-between;gap:12px;padding:4px 0}
+.twin-panel fieldset{margin:0 0 12px;padding:0;border:0}.twin-panel legend{padding:0;margin-bottom:4px}
+.twin-panel label{display:inline-flex;align-items:center;gap:6px;margin-right:14px}
+.twin-panel .tp-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin-bottom:12px}
+.twin-panel .tp-fields label{display:block;margin:0}
+.twin-panel input[type=number]{display:block;box-sizing:border-box;width:100%;height:38px;padding:0 10px;border:1px solid var(--line-strong);border-radius:8px;background:var(--bg-canvas);color:inherit;font:inherit}
+.twin-panel .tp-note{margin:0;padding:10px 20px;border-top:1px solid var(--line-default)}
+.twin-panel .tp-note.is-warn{color:var(--sell)}.twin-panel .tp-note.is-ok{color:var(--buy)}
+@media(max-width:860px){.v16-header .v16-top-right{flex:1 1 100%;min-width:0;flex-wrap:wrap}}`;
+function el(tag, props = {}, ...children) {
+  let node = document.createElement(tag);
+  for (let [k, v] of Object.entries(props))
+    k.startsWith("on") ? node.addEventListener(k.slice(2), v) : k in node ? node[k] = v : node.setAttribute(k, v);
+  return node.append(...children.flat().filter((c) => c != null && c !== !1)), node;
+}
+function createTwinPanel({ state, engine, reload }) {
+  let t = (zh, en) => state.lang === "zh" ? zh : en, pick = (pair) => pair ? t(pair[0], pair[1]) : "";
+  document.head.append(el("style", {}, CSS));
+  let dialog = null, parts = null, busy = !1, shown = "", known = null, twin = () => state.account?.user_id ? state.account.twin ?? null : null, waiting = () => (twin()?.requests ?? []).filter((r) => r.status === "pending");
+  function note(text, tone = "") {
+    parts.note.textContent = text, parts.note.className = `tp-note${tone ? ` is-${tone}` : ""}`, parts.note.hidden = !text;
+  }
+  async function act(action, done) {
+    if (busy) return;
+    busy = !0, note(""), dialog.querySelectorAll("button").forEach((b) => {
+      b.disabled = !0;
+    });
+    let message = [done, "ok"];
+    try {
+      await action();
+    } catch (err) {
+      message = [engineMessage(err, state.lang === "zh"), "warn"];
+    }
+    await reload(), busy = !1, update(!0), message[0] && note(...message);
+  }
+  function connection(info) {
+    let c = info?.connection, title = el("h3", {}, t("LokaChat \u5206\u8EAB", "LokaChat Twin"));
+    if (!state.account?.user_id)
+      return [
+        title,
+        el("p", {}, t("\u5148\u767B\u5F55\u4EA4\u6613\u6240\uFF0C\u518D\u8FDE\u63A5\u5206\u8EAB\u3002", "Sign in to the exchange first, then connect your Twin.")),
+        el("button", { type: "button", className: "tp-main", onclick: () => {
+          dialog.close(), window.LokaAccount?.open();
+        } }, t("\u767B\u5F55", "Sign in"))
+      ];
+    if (!c) return [title, el("p", { className: "tp-muted" }, t("\u6B63\u5728\u8BFB\u53D6\u2026", "Loading\u2026"))];
+    if (c.connected) {
+      let sure = !1, button = el("button", { type: "button", onclick: () => {
+        if (!sure) {
+          sure = !0, button.textContent = t("\u786E\u5B9A\u65AD\u5F00\uFF1F", "Disconnect?");
+          return;
+        }
+        act(() => engine.twin.disconnect(), t("\u5DF2\u65AD\u5F00\u3002\u5DF2\u7ECF\u63D0\u4EA4\u7684\u59D4\u6258\u4E0D\u53D7\u5F71\u54CD\uFF0C\u53EF\u4EE5\u5728\u59D4\u6258\u5217\u8868\u91CC\u64A4\u5355\u3002", "Disconnected. Orders already submitted stay; cancel them in the order list."));
+      } }, t("\u65AD\u5F00", "Disconnect"));
+      return [
+        title,
+        el("p", {}, t("\u5DF2\u8FDE\u63A5\uFF1A", "Connected: "), el("b", {}, c.name)),
+        el("p", { className: "tp-muted" }, c.can_trade ? t("\u5B83\u80FD\u770B\u4F60\u7684\u6A21\u62DF\u6301\u4ED3\uFF0C\u4E5F\u80FD\u53D1\u8D77\u8BA2\u5355\u3002\u4F60\u5728\u8FD9\u91CC\u7684\u4EA4\u6613\u8BB0\u5F55\u4F1A\u540C\u6B65\u7ED9\u5B83\u3002", "It can see your simulated holdings and ask for orders. Your trading records here are shared with it.") : t("\u5B83\u80FD\u6536\u5230\u4F60\u7684\u4EA4\u6613\u8BB0\u5F55\uFF0C\u4F46\u8FD8\u6CA1\u6709\u53D1\u8D77\u8BA2\u5355\u7684\u6743\u9650\u3002", "It receives your trading records, but may not ask for orders.")),
+        button
+      ];
+    }
+    return c.available ? [
+      title,
+      el("p", {}, c.broken ? t("\u8FDE\u63A5\u5DF2\u5931\u6548\uFF0C\u53EF\u80FD\u662F\u4F60\u5728 LokaChat \u91CC\u53D6\u6D88\u4E86\u6388\u6743\u3002", "The connection has ended. You may have removed access in LokaChat.") : t("\u8FDE\u63A5\u540E\uFF0C\u5206\u8EAB\u80FD\u770B\u4F60\u7684\u6A21\u62DF\u6301\u4ED3\u548C\u53D1\u8D77\u8BA2\u5355\uFF0C\u4F60\u7684\u4EA4\u6613\u8BB0\u5F55\u4E5F\u4F1A\u540C\u6B65\u7ED9\u5B83\u3002\u6BCF\u4E00\u7B14\u90FD\u4F1A\u5148\u95EE\u4F60\u3002", "Your Twin can then see your simulated holdings and ask for orders, and your trading records are shared with it. It asks you before every order.")),
+      el(
+        "button",
+        { type: "button", className: "tp-main", onclick: () => act(async () => {
+          location.assign((await engine.twin.connect()).url);
+        }, t("\u6B63\u5728\u6253\u5F00 LokaChat\u2026", "Opening LokaChat\u2026")) },
+        c.broken ? t("\u91CD\u65B0\u8FDE\u63A5", "Connect again") : t("\u8FDE\u63A5\u5206\u8EAB", "Connect my Twin")
+      )
+    ] : [title, el("p", {}, t("\u8FD9\u91CC\u8FD8\u6CA1\u5F00\u901A\u5206\u8EAB\u8FDE\u63A5\u3002", "Connecting a Twin is not available here yet."))];
+  }
+  function requestCard(r) {
+    let buy = r.side === "buy", total = usd2(r.face_cents * r.limit_e4 / 1e4), left = Math.max(1, Math.round((Date.parse(r.expires_at) - Date.now()) / 36e5));
+    return el(
+      "div",
+      { className: "tp-card" },
+      el("p", {}, el("b", {}, `${buy ? t("\u4E70\u5165", "Buy") : t("\u5356\u51FA", "Sell")} ${r.asset_name} \xB7 ${t("\u9762\u503C", "face value")} ${usd2(r.face_cents)}`)),
+      el("p", {}, buy ? t(`\u6BCF $1,000 \u6700\u9AD8 ${per10002(r.limit_e4)}\uFF0C\u6700\u591A\u652F\u4ED8 ${total}`, `Up to ${per10002(r.limit_e4)} per $1,000, at most ${total} in total`) : t(`\u6BCF $1,000 \u6700\u4F4E ${per10002(r.limit_e4)}\uFF0C\u5168\u90E8\u6210\u4EA4\u81F3\u5C11 ${total}`, `At least ${per10002(r.limit_e4)} per $1,000, at least ${total} if fully filled`)),
+      r.reason && el("p", { className: "tp-muted" }, t("\u5206\u8EAB\u7684\u7406\u7531\uFF1A", "Your Twin says: "), r.reason),
+      HOLDS[r.hold_reason] && el("p", { className: "tp-muted" }, `${t("\u6CA1\u6709\u81EA\u52A8\u6267\u884C\uFF1A", "Not automatic: ")}${pick(HOLDS[r.hold_reason])}`),
+      el(
+        "div",
+        { className: "tp-row" },
+        el("button", { type: "button", className: "tp-main", onclick: () => act(() => engine.twin.answer(r.id, "confirm"), t("\u5DF2\u63D0\u4EA4\uFF0C\u7B49\u5F85\u6BCF\u65E5\u64AE\u5408\uFF0C\u73B0\u5728\u8FD8\u6CA1\u6709\u6210\u4EA4\u3002", "Submitted. It waits for the daily auction and is not filled yet.")) }, t("\u786E\u8BA4\u4E0B\u5355", "Confirm order")),
+        el("button", { type: "button", onclick: () => act(() => engine.twin.answer(r.id, "reject"), t("\u5DF2\u62D2\u7EDD\uFF0C\u6CA1\u6709\u4E0B\u5355\u3002", "Declined. No order was placed.")) }, t("\u62D2\u7EDD", "Decline")),
+        el("span", { className: "tp-muted" }, t(`\u7EA6 ${left} \u5C0F\u65F6\u540E\u8FC7\u671F`, `Expires in about ${left} h`))
+      )
+    );
+  }
+  function requests(info) {
+    let open2 = waiting(), past = (info?.requests ?? []).filter((r) => r.status !== "pending").slice(0, 6);
+    return [
+      el("h3", {}, t(`\u7B49\u4F60\u786E\u8BA4\uFF08${open2.length}\uFF09`, `Waiting for you (${open2.length})`)),
+      open2.length ? open2.map(requestCard) : el("p", { className: "tp-muted" }, t("\u5206\u8EAB\u53D1\u8D77\u7684\u8BA2\u5355\u4F1A\u51FA\u73B0\u5728\u8FD9\u91CC\u3002", "Orders your Twin asks for appear here.")),
+      past.length > 0 && el("ul", { className: "tp-muted" }, past.map((r) => el(
+        "li",
+        {},
+        el("span", {}, `${r.side === "buy" ? t("\u4E70\u5165", "Buy") : t("\u5356\u51FA", "Sell")} ${r.asset_name} ${usd2(r.face_cents)}`),
+        el("span", {}, `${r.automatic ? t("\u81EA\u52A8 \xB7 ", "Automatic \xB7 ") : ""}${pick(STATUS[r.status])}`)
+      )))
+    ];
+  }
+  function settings(info) {
+    let limits = info?.limits, companies = state.projects.filter((p) => p.engineListed), checked = (name) => [...form.querySelectorAll(`input[name=${name}]:checked`)].map((i) => i.value), number = (name, label, value, max) => el("label", {}, label, el("input", { type: "number", name, min: 1, max, step: 1, required: !0, value })), box = (name, value, label, on) => el("label", {}, el("input", { type: "checkbox", name, value, checked: on }), label), form = el(
+      "form",
+      { onsubmit: (e) => {
+        e.preventDefault();
+        let f = new FormData(form);
+        act(
+          () => engine.twin.setMode({ mode: "auto", order_usd: Number(f.get("order")), day_usd: Number(f.get("day")), days: Number(f.get("days")), assets: checked("asset"), sides: checked("side") }),
+          t("\u81EA\u52A8\u64CD\u4F5C\u5DF2\u5F00\u542F\u3002\u8D85\u8FC7\u9650\u989D\u7684\u8BA2\u5355\u4ECD\u4F1A\u5148\u95EE\u4F60\u3002", "Automatic trading is on. Orders above your limits still ask you first.")
+        );
+      } },
+      el(
+        "div",
+        { className: "tp-fields" },
+        number("order", t("\u5355\u7B14\u4E0A\u9650\uFF08\u9762\u503C\uFF0C\u7F8E\u5143\uFF09", "Limit per order (face value, $)"), limits?.order_usd ?? 1e3, 1e7),
+        number("day", t("\u6BCF\u5929\u4E0A\u9650\uFF08\u9762\u503C\uFF0C\u7F8E\u5143\uFF09", "Daily limit (face value, $)"), limits?.day_usd ?? 5e3, 1e7),
+        number("days", t("\u51E0\u5929\u540E\u81EA\u52A8\u5173\u95ED", "Turn off after (days)"), 7, 30)
+      ),
+      el("fieldset", {}, el("legend", {}, t("\u53EF\u4EE5\u4EA4\u6613\u7684\u516C\u53F8", "Companies it may trade")), companies.map((p) => box("asset", p.domain, p.engine.name, limits?.assets.includes(p.domain) ?? !1))),
+      el("fieldset", {}, el("legend", {}, t("\u53EF\u4EE5\u505A\u7684\u64CD\u4F5C", "What it may do")), box("side", "buy", t("\u4E70\u5165", "Buy"), limits?.sides.includes("buy") ?? !0), box("side", "sell", t("\u5356\u51FA", "Sell"), limits?.sides.includes("sell") ?? !1)),
+      el("div", { className: "tp-row" }, el("button", { type: "submit", className: limits ? "" : "tp-main" }, limits ? t("\u66F4\u65B0\u9650\u989D", "Update limits") : t("\u5F00\u542F\u81EA\u52A8\u64CD\u4F5C", "Turn on automatic trading")))
+    );
+    return [
+      el("h3", {}, t("\u4E0B\u5355\u65B9\u5F0F", "How orders are placed")),
+      limits ? el(
+        "div",
+        { className: "tp-card" },
+        el("p", {}, el("b", {}, t("\u81EA\u52A8\u64CD\u4F5C\u5DF2\u5F00\u542F", "Automatic trading is on"))),
+        el("p", {}, t(
+          `\u4ECA\u5929\u5DF2\u7528 $${limits.used_today_usd.toLocaleString("en-US")} / $${limits.day_usd.toLocaleString("en-US")}\uFF0C${new Date(limits.expires_at).toLocaleDateString("zh-CN")} \u81EA\u52A8\u5173\u95ED\u3002`,
+          `Used today: $${limits.used_today_usd.toLocaleString("en-US")} of $${limits.day_usd.toLocaleString("en-US")}. Turns off on ${new Date(limits.expires_at).toLocaleDateString("en-US")}.`
+        )),
+        el("button", { type: "button", className: "tp-main", onclick: () => act(() => engine.twin.setMode({ mode: "confirm" }), t("\u5DF2\u505C\u6B62\uFF0C\u4E4B\u540E\u6BCF\u4E00\u7B14\u90FD\u4F1A\u5148\u95EE\u4F60\u3002", "Stopped. Your Twin now asks before every order.")) }, t("\u505C\u6B62\u81EA\u52A8\u64CD\u4F5C", "Stop automatic trading"))
+      ) : el("p", {}, t("\u73B0\u5728\u6BCF\u4E00\u7B14\u90FD\u8981\u4F60\u786E\u8BA4\u3002\u4E5F\u53EF\u4EE5\u8BA9\u5206\u8EAB\u5728\u4E0B\u9762\u7684\u9650\u989D\u5185\u76F4\u63A5\u4E0B\u5355\uFF0C\u4E0D\u7528\u518D\u95EE\u4F60\u3002", "Every order needs your confirmation now. You can also let your Twin place orders within these limits without asking.")),
+      form
+    ];
+  }
+  function build() {
+    parts = { title: el("h2", { id: "twinPanelTitle" }), close: el("button", { type: "button", onclick: () => dialog.close() }), note: el("p", { role: "status", hidden: !0 }), connection: el("section"), requests: el("section"), settings: el("section") }, dialog = el("dialog", { className: "twin-panel", "aria-labelledby": "twinPanelTitle" }, el("header", {}, parts.title, parts.close), parts.note, parts.connection, parts.requests, parts.settings), document.body.append(dialog);
+  }
+  function update(force = !1) {
+    if (!dialog?.open || busy) return;
+    let info = twin();
+    parts.title.textContent = t("\u5206\u8EAB\u8FDE\u63A5", "My Twin"), parts.close.textContent = t("\u5173\u95ED", "Close");
+    let key = JSON.stringify([state.lang, state.account?.user_id, info]);
+    (force || key !== parts.key) && (parts.key = key, parts.connection.replaceChildren(...connection(info).flat().filter(Boolean)), parts.requests.hidden = !info?.connection.connected && !info?.requests.length, parts.requests.replaceChildren(...requests(info).flat().filter(Boolean))), parts.settings.hidden = !info?.connection.can_trade;
+    let basis = JSON.stringify([state.lang, state.account?.user_id, info?.limits, state.projects.filter((p) => p.engineListed).length]);
+    (force || basis !== shown) && (shown = basis, parts.settings.replaceChildren(...settings(info).flat().filter(Boolean)));
+  }
+  function open() {
+    dialog || build(), note(""), dialog.open || dialog.showModal(), update(!0);
+  }
+  function fromAddress() {
+    let url = new URL(location.href), result = url.searchParams.get("twin");
+    result && (url.searchParams.delete("twin"), history.replaceState(null, "", url), open(), RESULTS[result] && note(pick(RESULTS[result]), RESULTS[result][2]));
+  }
+  return setInterval(async () => {
+    if (document.hidden || busy || !twin()?.connection.connected) return;
+    await engine.twin.refresh().catch(() => {
+    });
+    let now = waiting().length;
+    known !== null && now !== known && await reload(), known = now, update();
+  }, POLL_MS), { open, update, fromAddress, waiting: () => waiting().length };
+}
+
 // ../web/match-v12/markets.js
-var TWIN_STORAGE_KEY = "loka_v16_twin_profile", LEDGER_STORAGE_KEY = "loka_v16_sim_ledger", money = fmtUsd, amt = (n) => money(n, Number.isInteger(Number(n)) ? 0 : 2), pct = (n, d = 1) => `${Number(n || 0).toFixed(d)}%`, ICON_BACK = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5m6-6-6 6 6 6"/></svg>', ICON_SEARCH = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>', ICON_SUN = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg>', ICON_MOON = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>', ICON_GEAR = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg>';
+var money = fmtUsd, amt = (n) => money(n, Number.isInteger(Number(n)) ? 0 : 2), pct = (n, d = 1) => `${Number(n || 0).toFixed(d)}%`, ICON_BACK = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5m6-6-6 6 6 6"/></svg>', ICON_SEARCH = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>', ICON_SUN = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg>', ICON_MOON = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>', ICON_GEAR = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg>';
 function nowClock() {
   let d = /* @__PURE__ */ new Date();
   return [d.getHours(), d.getMinutes(), d.getSeconds()].map((x) => String(x).padStart(2, "0")).join(":");
@@ -900,8 +1228,10 @@ var AGENT_STRATEGIES = [
   }
 ];
 function buildAgentTradeProposal(st, specificItem = null) {
-  let isZh = st.lang === "zh", cashRows = buildCashflowRows(st.projects).map((r) => ({ ...r, ai: computeAiAssetSignal(r, isZh) })).sort((a, b) => b.ai.score - a.ai.score), gpuRows = buildComputeRows().map((r) => ({ ...r, ai: computeAiAssetSignal(r, isZh) })).sort((a, b) => b.ai.score - a.ai.score), target = specificItem;
-  if (!target) {
+  let isZh = st.lang === "zh", cashRows = buildCashflowRows(st.projects).map((r) => ({ ...r, ai: computeAiAssetSignal(r, isZh) })).sort((a, b) => b.ai.score - a.ai.score), gpuRows = buildComputeRows().map((r) => ({ ...r, ai: computeAiAssetSignal(r, isZh) })).sort((a, b) => b.ai.score - a.ai.score), target = specificItem, listed = cashRows.filter((r) => r.engineListed);
+  if (!target && listed.length)
+    target = listed[(st.agentCycleCount || 0) % listed.length];
+  else if (!target) {
     let idx = st.agentCycleCount || 0;
     st.agentStrategy === "cashflow_arb" ? target = cashRows[idx % Math.max(1, Math.min(4, cashRows.length))] : st.agentStrategy === "gpu_yield" ? target = gpuRows[idx % Math.max(1, Math.min(2, gpuRows.length))] : target = idx % 2 === 0 ? cashRows[Math.floor(idx / 2) % Math.max(1, Math.min(4, cashRows.length))] : gpuRows[Math.floor(idx / 2) % Math.max(1, Math.min(2, gpuRows.length))];
   }
@@ -1521,19 +1851,16 @@ function renderBinanceBottomWorkbench(st, item, tk) {
             <span>${t("\u98CE\u63A7\u72B6\u6001", "RISK SHIELD")}</span>
             <span>${t("\u64CD\u4F5C", "ACTION")}</span>
           </div>
-          ${posList.map((p) => {
-    let estPnl = Math.round(p.units * 0.088);
-    return `
+          ${posList.map((p) => `
                 <div class="v20-wb-tr">
                   <b>${esc(p.name)} <small>${esc(p.tag)}</small></b>
                   <span class="v16-side-tag is-buy">Buy LONG</span>
                   <span class="num">${money(p.units)}</span>
-                  <span class="num">${money(p.units + estPnl)}</span>
-                  <b class="num dir-buy">+${money(estPnl)} (+8.8%)</b>
+                  <span class="num">${p.markUsd == null ? "\u2014" : money(p.markUsd)}</span>
+                  <span class="num">\u2014</span>
                   <span class="dir-buy">${p.key.startsWith("gpu:") ? "Loss Payee \u7B2C\u4E00\u987A\u4F4D" : "20% \u9996\u635F / -40% \u7194\u65AD"}</span>
                   <button type="button" class="dock-row-btn is-sell" data-a="quick-sell" data-v="${esc(p.key)}">${t("\u5E73\u4ED3 Sell", "Close Sell")}</button>
-                </div>`;
-  }).join("")}
+                </div>`).join("")}
         </div>` : `<div class="v20-wb-empty">${t("\u5F53\u524D\u65E0\u6301\u4ED3 \u2014 \u53EF\u901A\u8FC7\u53F3\u4FA7\u4EA4\u6613\u9762\u677F\u4E0B\u5355\u5EFA\u4ED3", "No open positions")}</div>` : bTab === "orders" ? bodyHtml = ordList.length ? `<div class="v20-wb-table">
           <div class="v20-wb-tr is-head">
             <span>${t("\u65F6\u95F4", "TIME")}</span>
@@ -1551,8 +1878,8 @@ function renderBinanceBottomWorkbench(st, item, tk) {
               <b>${esc(o.assetName)}</b>
               <span class="num">${esc(o.ruleLabel || `Buy \u2264 $${o.triggerPer1000}`)}</span>
               <span class="num">${money(o.faceValue)}</span>
-              <span class="dir-buy">${t("\u59D4\u6258\u76D1\u63A7\u4E2D", "OPEN")}</span>
-              <span class="num">SOR (Book + RFQ)</span>
+              <span class="dir-buy">${t("\u7B49\u5F85\u6BCF\u65E5\u64AE\u5408", "WAITING FOR AUCTION")}</span>
+              <span class="num">${t("\u6BCF\u65E5\u64AE\u5408", "Daily auction")}</span>
               <button type="button" class="dock-row-btn" data-a="cancel-order" data-v="${esc(o.id)}">${t("\u64A4\u5355", "Cancel")}</button>
             </div>`
   ).join("")}
@@ -1574,7 +1901,7 @@ function renderBinanceBottomWorkbench(st, item, tk) {
               <span class="v16-side-tag ${f.side === "buy" ? "is-buy" : "is-sell"}">${f.side === "buy" ? "Buy" : "Sell"}</span>
               <span class="num">${esc(f.priceLabel)}</span>
               <b class="num">${money(f.notionalUsd)}</b>
-              <span class="v16-micro-tag">SOR</span>
+              <span class="v16-micro-tag">${t("\u6BCF\u65E5\u64AE\u5408", "AUCTION")}</span>
               <span>${esc(f.actor)}</span>
             </div>`
   ).join("")}
@@ -1849,7 +2176,7 @@ function renderMark(item, large = !1) {
   return `<span class="mark ${large ? "is-lg" : ""}">${esc(code)}</span>`;
 }
 function renderTopbar(st) {
-  let isZh = st.lang === "zh", t = (zh, en) => isZh ? zh : en, isDark = st.theme === "dark", twin = getEffectiveTwin(st);
+  let isZh = st.lang === "zh", t = (zh, en) => isZh ? zh : en, isDark = st.theme === "dark", twin = getEffectiveTwin(st), twinRequests = (st.account?.twin?.requests || []).filter((r) => r.status === "pending").length;
   return `
     <header class="v16-header">
       <div class="frame v16-top-inner">
@@ -1867,6 +2194,7 @@ function renderTopbar(st) {
             <span>${twin ? esc(twin.name) : t("\u672A\u6CE8\u518C Agent", "Agent Locked")}</span>
             ${twin && st.agentRunning ? "<em>LIVE</em>" : twin && st.execMode === "managed" ? "<em>AUTO</em>" : ""}
           </button>
+          <button type="button" class="v16-ghost-btn" data-a="twin-panel">${t("\u5206\u8EAB\u8FDE\u63A5", "My Twin")}${twinRequests ? ` (${twinRequests})` : ""}</button>
           <a href="#mcp" data-nav="mcp" class="v16-mcp-link ${st.tab === "mcp" ? "active" : ""}" title="${t("Loka MCP \u72EC\u7ACB\u4EA4\u6613\u63D2\u4EF6\u4E2D\u5FC3", "Loka MCP Plugin Hub")}">
             <span class="mcp-glyph">&gt;_</span>
             <span>MCP</span>
@@ -2571,7 +2899,7 @@ function renderComputeDetailLeft(st, pool, embedded = !1) {
     </div>`;
 }
 function renderTwinExecutionDock(st, item, omitZoneD = !1) {
-  let isZh = st.lang === "zh", t = (zh, en) => isZh ? zh : en, twin = getEffectiveTwin(st), isGpu = !!item.gpu, isBuy = st.side === "buy", isManaged = st.execMode === "managed", mode = isGpu ? st.computeMode || item.defaultMode || "profit_share" : st.orderType || "market", tel = isGpu ? computeGpuAiTelemetry(item, st.residualPct) : computeCashflowAiTelemetry(item, st.stressRatio), pr = isGpu ? null : computePoolPricing(item, st.stressRatio), paused = !isGpu && pr?.riskState === "AI_RISK_PAUSE", rawAmt = Number(st.amount), validAmt = Number.isFinite(rawAmt) && rawAmt >= 1e3 && rawAmt % 1e3 === 0 && rawAmt <= 1e7, size = validAmt ? rawAmt : 1e3, proj = isGpu ? computeGpuLoanProjection(item, size, mode, st.residualPct) : null, posKey = isGpu ? `gpu:${item.id}:${mode}` : `cash:${item.id}`, heldUnits = (st.positions || []).find((p) => p.key === posKey)?.units || 0, payUsd = isGpu ? size : Math.round(mode === "limit" ? clamp(Number(st.limitBuyPer1000) || pr.buyPer1000, 500, 995) * size / 1e3 : pr.buyPer1000 * size / 1e3), exitUsd = isGpu ? proj.instantSellUsd : Math.round(pr.sellPer1000 * size / 1e3), riskLabels = {
+  let isZh = st.lang === "zh", t = (zh, en) => isZh ? zh : en, twin = getEffectiveTwin(st), isGpu = !!item.gpu, isBuy = st.side === "buy", isManaged = st.execMode === "managed", mode = isGpu ? st.computeMode || item.defaultMode || "profit_share" : st.orderType || "market", tel = isGpu ? computeGpuAiTelemetry(item, st.residualPct) : computeCashflowAiTelemetry(item, st.stressRatio), pr = isGpu ? null : computePoolPricing(item, st.stressRatio), paused = !isGpu && pr?.riskState === "AI_RISK_PAUSE", rawAmt = Number(st.amount), validAmt = !isGpu && !isBuy && rawAmt > 0 && rawAmt === (st.positions || []).find((p) => p.key === `cash:${item.id}`)?.units || Number.isFinite(rawAmt) && rawAmt >= 1e3 && rawAmt % 1e3 === 0 && rawAmt <= 1e7, size = validAmt ? rawAmt : 1e3, proj = isGpu ? computeGpuLoanProjection(item, size, mode, st.residualPct) : null, posKey = isGpu ? `gpu:${item.id}:${mode}` : `cash:${item.id}`, heldUnits = (st.positions || []).find((p) => p.key === posKey)?.units || 0, payUsd = isGpu ? size : Math.round(mode === "limit" ? clamp(Number(st.limitBuyPer1000) || pr.buyPer1000, 500, 995) * size / 1e3 : pr.buyPer1000 * size / 1e3), exitUsd = isGpu ? proj.instantSellUsd : Math.round(pr.sellPer1000 * size / 1e3), riskLabels = {
     conservative: t("\u7A33\u5065", "Conservative"),
     balanced: t("\u5E73\u8861", "Balanced"),
     growth: t("\u8FDB\u53D6", "Growth")
@@ -2610,6 +2938,7 @@ function renderTwinExecutionDock(st, item, omitZoneD = !1) {
           <b>${t("3 \u79D2\u6CE8\u518C\u4EA4\u6613 Twin", "Register Your Twin")}</b>
           <small>${t("\u6CE8\u518C\u540E\u5C55\u793A Twin \u540D\u79F0\u5E76\u89E3\u9501\u6258\u7BA1", "Unlock Twin identity & managed mode")}</small>
         </div>
+        <button type="button" class="solid dock-reg-submit" data-a="twin-panel">${t("\u8FDE\u63A5\u6211\u7684 LokaChat \u5206\u8EAB", "Connect my LokaChat Twin")}</button>
         <input id="v16TwinName" type="text" maxlength="32" value="${esc(st.twinNameDraft)}" placeholder="${t("\u8F93\u5165 Twin \u540D\u79F0\uFF0C\u5982 alpha.twin", "Enter Twin name, e.g. alpha.twin")}" autocomplete="off" required />
         <div class="dock-risk-row">
           ${["conservative", "balanced", "growth"].map(
@@ -2640,7 +2969,7 @@ function renderTwinExecutionDock(st, item, omitZoneD = !1) {
                <span class="dir-buy">\u2713 ${t(`\u9650\u989D ${fmtCompact(st.managedCapUsd)}`, `Cap ${fmtCompact(st.managedCapUsd)}`)}</span>`}
       </div>
       ${isManaged && twin ? `<div class="dock-agent-run-row">
-              <button type="button" class="solid dock-agent-go" data-a="twin-auto-run">\u26A1 ${t("\u7531 Agent \u7ACB\u5373\u64AE\u5408 1 \u7B14", "Agent Auto-Buy Now")}</button>
+              <button type="button" class="solid dock-agent-go" data-a="twin-auto-run">\u26A1 ${t("\u6388\u6743 Twin \u63D0\u4EA4 1 \u7B14\u4E70\u5355", "Authorize 1 Twin Buy")}</button>
               <button type="button" class="dock-kill-btn" data-a="kill-managed">\u25A0 ${t("\u6025\u505C", "STOP")}</button>
             </div>
             <div class="v18-dock-caps">
@@ -2649,7 +2978,7 @@ function renderTwinExecutionDock(st, item, omitZoneD = !1) {
                 ${[3e3, 5e3, 1e4].map((cap) => `<button type="button" data-a="agent-cap" data-v="${cap}" class="${st.managedCapUsd === cap ? "active" : ""}">${fmtCompact(cap)}</button>`).join("")}
               </div>
             </div>` : targetProp && !(paused && !isGpu) ? `<button type="button" class="solid dock-agent-go" data-a="approve-dock-proposal">\u2713 ${t(`\u6279\u51C6 Agent Buy ${money(targetProp.faceValue)} (${targetProp.estGainLabel})`, `Approve Agent Buy ${money(targetProp.faceValue)}`)}</button>` : ""}
-    </div>`, blocked = !validAmt || isBuy && paused || isBuy && payUsd > st.balanceUsd || !isBuy && size > heldUnits, actorName = twin ? twin.name : "Agent", ctaLabel = validAmt ? isBuy && paused ? t("\u6807\u7684\u5DF2\u89E6\u53D1 -40% \u81EA\u52A8\u505C\u76D8", "Market Halted (-40%)") : isBuy && payUsd > st.balanceUsd ? t("\u6A21\u62DF\u4F59\u989D\u4E0D\u8DB3\uFF08\u70B9\u51FB\u9876\u90E8 +\u52A0\u8D44\uFF09", "Insufficient balance (+Add)") : !isBuy && size > heldUnits ? t("\u5F53\u524D\u6807\u7684\u6301\u4ED3\u4E0D\u8DB3", "Insufficient position") : st.review ? `${t("\u786E\u8BA4\u6388\u6743", "Confirm")} ${actorName} ${isBuy ? "Buy" : "Sell"} ${money(isBuy ? payUsd : exitUsd)} \u2192` : mode === "limit" && !isGpu && isBuy ? `${t("\u6388\u6743\u6761\u4EF6\u6302\u5355", "Arm Limit Buy")} \xB7 ${money(payUsd)}` : `${t("\u6388\u6743", "Authorize")} ${actorName} ${isBuy ? "Buy" : "Sell"} \xB7 ${money(isBuy ? payUsd : exitUsd)}` : t("\u8BF7\u8F93\u5165 $1,000 \u6574\u6570\u500D", "Use $1,000 increments"), maxBuyUnits = isGpu ? Math.floor(st.balanceUsd / 1e3) * 1e3 : pr && pr.buyPer1000 > 0 ? Math.floor(st.balanceUsd / pr.buyPer1000) * 1e3 : 0, poolDepthBase = isGpu ? Math.max(5e4, Math.round(item.facilityUsd * (item.filledPct / 100))) : Math.max(5e4, pr?.U || 1e5), rawSlipPct = Number(clamp(size / poolDepthBase * 2.4 + 0.14, 0.14, 3.8).toFixed(2)), useA2a = st.useA2aRoute !== !1, estSlipPct = useA2a ? Number(clamp(rawSlipPct * 0.42, 0.04, 1.4).toFixed(2)) : rawSlipPct, rfqSplitPct = st.execAlgo === "dark_rfq" ? 75 : st.execAlgo === "iceberg" ? 50 : 35, bookSplitPct = 100 - rfqSplitPct, a2aSavedUsd = useA2a ? Math.max(6, Math.round(size * (rawSlipPct - estSlipPct) / 100)) : 0, pctBase = isBuy ? maxBuyUnits : heldUnits, zoneCHtml = `
+    </div>`, tradable = !isGpu && item.engineListed, blocked = !tradable || st.engineBusy || !validAmt || isBuy && paused || isBuy && payUsd > st.balanceUsd || !isBuy && size > heldUnits, actorName = twin ? twin.name : "Agent", ctaLabel = tradable ? st.engineBusy ? t("\u6B63\u5728\u63D0\u4EA4\u2026", "Submitting\u2026") : validAmt ? isBuy && paused ? t("\u6807\u7684\u5DF2\u89E6\u53D1 -40% \u81EA\u52A8\u505C\u76D8", "Market Halted (-40%)") : isBuy && payUsd > st.balanceUsd ? t("\u6A21\u62DF\u4F59\u989D\u4E0D\u8DB3\uFF08\u70B9\u51FB\u9876\u90E8 +\u52A0\u8D44\uFF09", "Insufficient balance (+Add)") : !isBuy && size > heldUnits ? t("\u5F53\u524D\u6807\u7684\u6301\u4ED3\u4E0D\u8DB3", "Insufficient position") : st.review ? `${t("\u786E\u8BA4\u6388\u6743", "Confirm")} ${actorName} ${isBuy ? "Buy" : "Sell"} ${money(isBuy ? payUsd : exitUsd)} \u2192` : mode === "limit" && !isGpu && isBuy ? `${t("\u6388\u6743\u9650\u4EF7\u4E70\u5165", "Authorize Limit Buy")} \xB7 ${money(payUsd)}` : `${t("\u6388\u6743", "Authorize")} ${actorName} ${isBuy ? "Buy" : "Sell"} \xB7 ${money(isBuy ? payUsd : exitUsd)}` : t("\u8BF7\u8F93\u5165 $1,000 \u6574\u6570\u500D", "Use $1,000 increments") : t("\u8BE5\u6807\u7684\u8FD8\u6CA1\u63A5\u5165\u4EA4\u6613\u5F15\u64CE", "Not on the trading engine yet"), maxBuyUnits = isGpu ? Math.floor(st.balanceUsd / 1e3) * 1e3 : pr && pr.buyPer1000 > 0 ? Math.floor(st.balanceUsd / pr.buyPer1000) * 1e3 : 0, poolDepthBase = isGpu ? Math.max(5e4, Math.round(item.facilityUsd * (item.filledPct / 100))) : Math.max(5e4, pr?.U || 1e5), rawSlipPct = Number(clamp(size / poolDepthBase * 2.4 + 0.14, 0.14, 3.8).toFixed(2)), useA2a = st.useA2aRoute !== !1, estSlipPct = useA2a ? Number(clamp(rawSlipPct * 0.42, 0.04, 1.4).toFixed(2)) : rawSlipPct, rfqSplitPct = st.execAlgo === "dark_rfq" ? 75 : st.execAlgo === "iceberg" ? 50 : 35, bookSplitPct = 100 - rfqSplitPct, a2aSavedUsd = useA2a ? Math.max(6, Math.round(size * (rawSlipPct - estSlipPct) / 100)) : 0, pctBase = isBuy ? maxBuyUnits : heldUnits, zoneCHtml = `
     <div class="dock-ticket">
       <div class="dock-target-head">
         <div class="dock-target-id">
@@ -2676,12 +3005,12 @@ function renderTwinExecutionDock(st, item, omitZoneD = !1) {
               <button type="button" data-a="cmode" data-v="profit_share" class="${mode === "profit_share" ? "active" : ""}">${t("\u5229\u6DA6\u5206\u6210 70%", "Profit-Share 70%")}</button>
               <button type="button" data-a="cmode" data-v="lease" class="${mode === "lease" ? "active" : ""}">${t(`\u56FA\u5B9A\u6708\u79DF ${item.tenorMonths}\u671F`, `Fixed Lease ${item.tenorMonths}m`)}</button>
             </div>` : isBuy ? `<div class="dock-sub-seg">
-                <button type="button" data-a="otype" data-v="market" class="${mode === "market" ? "active" : ""}">${t("\u5E02\u4EF7\u5373\u65F6\u6210\u4EA4", "Market Instant")}</button>
-                <button type="button" data-a="otype" data-v="limit" class="${mode === "limit" ? "active" : ""}">${t("\u6761\u4EF6\u6302\u5355", "Limit Order")}</button>
+                <button type="button" data-a="otype" data-v="market" class="${mode === "market" ? "active" : ""}">${t("\u5E02\u4EF7 \xB7 \u6BCF\u65E5\u64AE\u5408", "Market \xB7 Daily Auction")}</button>
+                <button type="button" data-a="otype" data-v="limit" class="${mode === "limit" ? "active" : ""}">${t("\u9650\u4EF7\u59D4\u6258", "Limit Order")}</button>
               </div>` : ""}
 
       ${!isGpu && mode === "limit" && isBuy ? `<div class="dock-limit-row">
-              <span>${t("\u89E6\u53D1\u4EF7\u683C (Buy / $1K \u2264)", "Trigger Buy / $1K \u2264")}</span>
+              <span>${t("\u6700\u9AD8\u4E70\u4EF7 (Buy / $1K \u2264)", "Highest price (Buy / $1K \u2264)")}</span>
               <input id="v16LimitInput" type="number" min="500" max="995" step="5" value="${esc(st.limitDraft ?? String(st.limitBuyPer1000))}" />
             </div>` : ""}
 
@@ -2707,7 +3036,7 @@ function renderTwinExecutionDock(st, item, omitZoneD = !1) {
   }).join("")}
       </div>
 
-      <!-- Standard Institutional Execution Strategy + Smart Order Routing (SOR) -->
+      ${isGpu ? `
       <div class="v21-algo-row" role="group" aria-label="${t("\u6267\u884C\u7B97\u6CD5", "Execution Algorithm")}">
         <button type="button" data-a="exec-algo" data-v="optimal" class="${(st.execAlgo || "optimal") === "optimal" ? "active" : ""}">${t("\u5E02\u4EF7\u4F18\u5148", "Best Ask")}</button>
         <button type="button" data-a="exec-algo" data-v="iceberg" class="${st.execAlgo === "iceberg" ? "active" : ""}">${t("\u51B0\u5C71\u62C6\u5355", "Iceberg")}</button>
@@ -2720,7 +3049,7 @@ function renderTwinExecutionDock(st, item, omitZoneD = !1) {
           <b class="num dir-buy">${useA2a ? `${t("\u7701", "Save")} ${money(a2aSavedUsd)} (-${tel.rfqDiscountBps}bps)` : t("\u5DF2\u5173", "OFF")}</b>
         </div>
         <div class="v21-route-bar"><i class="rb-book" style="width:${bookSplitPct}%"></i><i class="rb-rfq" style="width:${rfqSplitPct}%"></i></div>
-      </div>
+      </div>` : ""}
 
       <div class="dock-receipt" id="v16DockReceipt">
         <div class="kv">
@@ -2728,8 +3057,8 @@ function renderTwinExecutionDock(st, item, omitZoneD = !1) {
           <strong class="num">${isBuy ? `${money(maxBuyUnits)} \xB7 ${money(st.balanceUsd)}` : money(heldUnits)}</strong>
         </div>
         <div class="kv">
-          <span>${t("\u9884\u4F30\u6ED1\u70B9 / \u8DEF\u7531", "Est. Slippage / Route")}</span>
-          <strong class="num">${useA2a ? `<em class="v21-muted-strike">${rawSlipPct}%</em> \u2192 <b class="dir-buy">${estSlipPct}%</b> \xB7 SOR` : `${estSlipPct}% \xB7 Book`}</strong>
+          <span>${isGpu ? t("\u9884\u4F30\u6ED1\u70B9 / \u8DEF\u7531", "Est. Slippage / Route") : t("\u6210\u4EA4\u65B9\u5F0F", "Execution")}</span>
+          <strong class="num">${isGpu ? useA2a ? `<em class="v21-muted-strike">${rawSlipPct}%</em> \u2192 <b class="dir-buy">${estSlipPct}%</b> \xB7 SOR` : `${estSlipPct}% \xB7 Book` : mode === "limit" && isBuy ? t("\u6BCF\u65E5\u64AE\u5408 \xB7 \u4E0D\u8D85\u8FC7\u9650\u4EF7", "Daily auction \xB7 up to your limit") : t("\u6BCF\u65E5\u64AE\u5408 \xB7 \u6700\u591A\u504F\u79BB\u62A5\u4EF7 2%", "Daily auction \xB7 within 2% of quote")}</strong>
         </div>
         ${!isGpu && !isBuy ? `<div class="kv">
                 <span>${t("\u5F53\u524D Sell / $1K \u62A5\u4EF7", "Current Sell / $1K")}</span>
@@ -2766,12 +3095,12 @@ function renderTwinExecutionDock(st, item, omitZoneD = !1) {
             </div>
             <button type="button" class="dock-row-btn" data-a="cancel-order" data-v="${esc(o.id)}">${t("\u64A4\u5355", "Cancel")}</button>
           </div>`
-  ).join("") : `<div class="dock-ledger-empty">${t("\u6682\u65E0\u6761\u4EF6\u59D4\u6258\uFF08\u5207\u6362\u6761\u4EF6\u6302\u5355\u6216\u5728\u6258\u7BA1\u6A21\u5F0F\u8F93\u5165\u6307\u4EE4\uFF09", "No open conditional orders")}</div>` : st.ledgerTab === "fills" ? ledgerBody = fillList.length ? fillList.slice(0, 6).map(
+  ).join("") : `<div class="dock-ledger-empty">${t("\u6682\u65E0\u59D4\u6258", "No open orders")}</div>` : st.ledgerTab === "fills" ? ledgerBody = fillList.length ? fillList.slice(0, 6).map(
     (f) => `
           <div class="dock-ledger-row">
             <div>
               <b><span class="v16-side-tag ${f.side === "buy" ? "is-buy" : "is-sell"}">${f.side === "buy" ? "Buy" : "Sell"}</span> ${esc(f.assetName)}</b>
-              <small class="num">${esc(f.ts)} \xB7 ${esc(f.actor)}</small>
+              <small class="num">${esc(f.ts)} \xB7 ${esc(f.priceLabel)}${f.partial ? t(" \xB7 \u90E8\u5206\u6210\u4EA4", " \xB7 partial") : ""} \xB7 ${esc(f.actor)}</small>
             </div>
             <strong class="num">${money(f.notionalUsd)}</strong>
           </div>`
@@ -2920,35 +3249,22 @@ if (typeof window < "u" && typeof document < "u") {
       state.agentLog.unshift({ ts: nowClock(), stage, textZh, textEn }), state.agentLog.length > 24 && (state.agentLog.length = 24);
     }, stopAgentLoop = function() {
       agentTimer && (clearInterval(agentTimer), agentTimer = null), state.agentRunning = !1;
-    }, executeProposal = function(prop, viaAuto = !1) {
-      let isZh = state.lang === "zh", twin = getEffectiveTwin(state);
-      if (!twin)
-        return state.twinPromptHighlight = !0, state.notice = isZh ? "\u8BF7\u5148 3 \u79D2\u547D\u540D\u5E76\u6FC0\u6D3B\u4EA4\u6613 Twin \u518D\u6267\u884C\u6210\u4EA4" : "Activate your Twin first", state.noticeTone = "warn", draw(state.selectedId ? "v16TwinName" : "v17HomeTwinName"), !1;
-      if (!prop || prop.payUsd > state.balanceUsd)
-        return stopAgentLoop(), state.notice = isZh ? "\u6A21\u62DF\u4F59\u989D\u4E0D\u8DB3\uFF0CAgent \u5DF2\u81EA\u52A8\u6682\u505C\uFF08\u70B9\u51FB\u8BE6\u60C5\u9875 +\u52A0\u8D44 \u8865\u5145\uFF09" : "Insufficient balance; Agent paused", state.noticeTone = "warn", pushAgentLog("GUARD", `${twin.name} \u4F59\u989D\u4E0D\u8DB3\uFF0C\u98CE\u63A7\u62A4\u680F\u81EA\u52A8\u6682\u505C\u4EA4\u6613`, `${twin.name} paused: insufficient balance`), draw(), !1;
-      state.balanceUsd -= prop.payUsd;
-      let key = prop.tab === "gpu" ? `gpu:${prop.assetId}:${prop.mode}` : `cash:${prop.assetId}`, pos = state.positions.find((p) => p.key === key);
-      return pos || (pos = {
-        key,
-        href: `#${prop.tab}/${encodeURIComponent(prop.assetId)}`,
-        name: prop.assetName,
-        tag: prop.tab === "gpu" ? prop.mode === "profit_share" ? "70% Profit" : "Fixed Lease" : "Cashflow",
-        units: 0,
-        mode: prop.mode
-      }, state.positions.unshift(pos)), pos.units += prop.faceValue, state.fills.unshift({
-        id: makeId("FL"),
-        ts: nowClock(),
-        assetName: prop.code || prop.assetName,
-        side: "buy",
-        priceLabel: prop.priceLabel,
-        notionalUsd: prop.payUsd,
-        actor: viaAuto ? `${twin.name} (AUTO)` : twin.name,
-        href: `#${prop.tab}/${encodeURIComponent(prop.assetId)}`
-      }), state.pendingProposal = null, state.agentSessionFills += 1, state.ledgerTab = "positions", pushAgentLog(
-        "BUY",
-        `${twin.name} \u2194 ${prop.counterparty} \xB7 \u6210\u4EA4 Buy ${prop.assetName} ${money(prop.payUsd)}\uFF08${prop.estGainLabel}\uFF09`,
-        `${twin.name} \u2194 ${prop.counterparty} \xB7 Filled Buy ${prop.assetName} ${money(prop.payUsd)}`
-      ), state.notice = isZh ? `\u26A1 ${twin.name} \u5DF2\u6210\u4EA4 Buy ${prop.assetName} \xB7 ${money(prop.payUsd)}\uFF08\u5DF2\u5199\u5165\u6301\u4ED3\uFF09` : `\u26A1 ${twin.name} filled Buy ${prop.assetName} \xB7 ${money(prop.payUsd)}`, state.noticeTone = "ok", persistLocal(), draw(), !0;
+    }, say = function(text, tone = "info") {
+      state.notice = text, state.noticeTone = tone;
+    }, readyToTrade = function(listed) {
+      let isZh = state.lang === "zh";
+      return state.engineBusy ? !1 : listed ? state.account?.user_id ? getEffectiveTwin(state) ? !0 : (state.twinPromptHighlight = !0, say(isZh ? "\u8BF7\u5148\u6CE8\u518C Twin \u518D\u4EA4\u6613" : "Register your Twin first", "warn"), draw(state.selectedId ? "v16TwinName" : "v17HomeTwinName"), !1) : (say(isZh ? "\u8BF7\u5148\u767B\u5F55\u518D\u4EA4\u6613" : "Sign in to trade", "warn"), draw(), window.LokaAccount?.open(), !1) : (say(isZh ? "\u8BE5\u6807\u7684\u8FD8\u6CA1\u63A5\u5165\u4EA4\u6613\u5F15\u64CE" : "This asset is not on the trading engine yet", "warn"), draw(), !1);
+    }, submitOrder = function({ assetId, assetName, side, face, limitPer1000 = null }) {
+      let isZh = state.lang === "zh";
+      return withEngine(
+        () => engine.placeOrder({ assetId, side, face, limitPer1000 }),
+        () => {
+          state.ledgerTab = "orders", state.bottomTab = "orders", say(
+            isZh ? `\u2713 \u5DF2\u63D0\u4EA4 ${side === "buy" ? "Buy" : "Sell"} ${assetName} ${money(face)}\uFF0C\u7B49\u5F85\u6BCF\u65E5\u64AE\u5408\uFF0C\u73B0\u5728\u8FD8\u6CA1\u6709\u6210\u4EA4` : `\u2713 ${side === "buy" ? "Buy" : "Sell"} ${assetName} ${money(face)} submitted. It waits for the daily auction and is not filled yet.`,
+            "ok"
+          );
+        }
+      );
     }, runAgentTick = function(forceManualStep = !1) {
       let twin = getEffectiveTwin(state);
       if (!twin) {
@@ -2964,33 +3280,13 @@ if (typeof window < "u" && typeof document < "u") {
         "A2A",
         `${twin.name} \u2194 ${prop.counterparty} \xB7 \u8BE2\u4EF7 ${prop.priceLabel}\uFF0C${prop.reason}`,
         `${twin.name} \u2194 ${prop.counterparty} \xB7 Quote ${prop.priceLabel}, ${prop.reason}`
-      ), state.execMode === "managed" ? executeProposal(prop, !0) : (state.pendingProposal = prop, state.notice = state.lang === "zh" ? `\u2726 ${twin.name} \u53D1\u73B0\u673A\u4F1A\uFF1ABuy ${prop.assetName}\uFF08${prop.estGainLabel}\uFF09\uFF0C\u8BF7\u70B9\u51FB\u53F3\u4FA7\u300C\u6279\u51C6\u7531 Agent \u6210\u4EA4\u300D` : `\u2726 ${twin.name} proposed Buy ${prop.assetName} \u2014 click Approve`, state.noticeTone = "info", draw()));
+      ), state.pendingProposal = prop, state.notice = state.lang === "zh" ? `\u2726 ${twin.name} \u53D1\u73B0\u673A\u4F1A\uFF1ABuy ${prop.assetName}\uFF08${prop.estGainLabel}\uFF09\uFF0C\u8BF7\u70B9\u51FB\u53F3\u4FA7\u300C\u6279\u51C6\u7531 Agent \u6210\u4EA4\u300D` : `\u2726 ${twin.name} proposed Buy ${prop.assetName} \u2014 click Approve`, state.noticeTone = "info", draw());
     }, startAgentLoop = function() {
-      let twin = getEffectiveTwin(state);
-      if (!twin) {
+      if (!getEffectiveTwin(state)) {
         state.twinPromptHighlight = !0, state.notice = state.lang === "zh" ? "\u542F\u52A8 Agent \u81EA\u52A8\u4EA4\u6613\u524D\uFF0C\u8BF7\u5148 3 \u79D2\u547D\u540D\u6FC0\u6D3B Twin" : "Activate your Twin first", state.noticeTone = "warn", draw(state.selectedId ? "v16TwinName" : "v17HomeTwinName");
         return;
       }
-      stopAgentLoop(), state.execMode = "managed", state.agentRunning = !0, state.agentSessionFills = 0, pushAgentLog(
-        "SCAN",
-        `${twin.name} \u542F\u52A8\u5168\u81EA\u52A8\u4EA4\u6613\u5F15\u64CE\uFF08\u7B56\u7565\uFF1A${AGENT_STRATEGIES.find((x) => x.id === state.agentStrategy)?.nameZh || "\u53CC\u5F15\u64CE"} \xB7 \u5355\u7B14\u4E0A\u9650 ${money(state.managedCapUsd)}\uFF09`,
-        `${twin.name} started autonomous trading engine (cap ${money(state.managedCapUsd)})`
-      ), runAgentTick(!0), agentTimer = setInterval(() => {
-        document.hidden || !state.agentRunning || runAgentTick(!1);
-      }, 3600);
-    }, persistLocal = function() {
-      try {
-        state.twinProfile && localStorage.setItem(TWIN_STORAGE_KEY, JSON.stringify(state.twinProfile)), localStorage.setItem(
-          LEDGER_STORAGE_KEY,
-          JSON.stringify({
-            balanceUsd: state.balanceUsd,
-            positions: state.positions.slice(0, 30),
-            openOrders: state.openOrders.slice(0, 30),
-            fills: state.fills.slice(0, 40)
-          })
-        );
-      } catch {
-      }
+      say(state.lang === "zh" ? "\u81EA\u52A8\u8FDE\u7EED\u4EA4\u6613\u8FD8\u6CA1\u63A5\u5165\u5F15\u64CE\uFF0C\u6BCF\u7B14\u59D4\u6258\u90FD\u9700\u8981\u4F60\u786E\u8BA4" : "Continuous auto-trading is not connected. Each order needs your approval.", "warn"), draw();
     }, parseHash = function() {
       let raw = (location.hash || "").replace(/^#/, ""), [sec, id] = raw.split("/"), tab = sec === "gpu" || sec === "mcp" ? sec : "cash", selectedId = "";
       if (id)
@@ -3005,13 +3301,13 @@ if (typeof window < "u" && typeof document < "u") {
     }, applyDocAttrs = function() {
       document.documentElement.dataset.theme = state.theme, document.documentElement.lang = state.lang === "en" ? "en" : "zh-CN";
     }, draw = function(preserveInputId = null) {
-      applyDocAttrs();
+      engine.syncBalance(), applyDocAttrs();
       let activeId = preserveInputId || document.activeElement?.id, selStart = document.activeElement?.selectionStart ?? null;
-      if (root.innerHTML = renderV16App(state), activeId && ["v16TwinName", "v16ManagedCmd"].includes(activeId)) {
-        let el = document.getElementById(activeId);
-        if (el && (el.focus(), selStart !== null && el.type === "text"))
+      if (root.innerHTML = renderV16App(state), twinPanel.update(), activeId && ["v16TwinName", "v16ManagedCmd"].includes(activeId)) {
+        let el2 = document.getElementById(activeId);
+        if (el2 && (el2.focus(), selStart !== null && el2.type === "text"))
           try {
-            el.setSelectionRange(selStart, selStart);
+            el2.setSelectionRange(selStart, selStart);
           } catch {
           }
       }
@@ -3041,13 +3337,14 @@ if (typeof window < "u" && typeof document < "u") {
     }, executeOrder = function() {
       let isZh = state.lang === "zh", item = currentAsset();
       if (!item) return;
-      let twin = getEffectiveTwin(state);
-      if (!twin) {
-        state.twinPromptHighlight = !0, state.notice = isZh ? "\u8BF7\u5148\u5728\u4E0A\u65B9 3 \u79D2\u6CE8\u518C Twin \u540D\u79F0\u518D\u6267\u884C\u4EA4\u6613" : "Register your Twin above first to execute", state.noticeTone = "warn", draw("v16TwinName");
+      let isGpu = !!item.gpu;
+      if (!readyToTrade(!isGpu && item.engineListed)) return;
+      if (state.stressRatio !== 1) {
+        state.stressRatio = 1, state.review = !1, say(isZh ? "\u538B\u529B\u6D4B\u8BD5\u5DF2\u5173\u95ED\uFF0C\u5DF2\u6062\u590D\u5F15\u64CE\u62A5\u4EF7\uFF0C\u8BF7\u6838\u5BF9\u540E\u518D\u63D0\u4EA4" : "Stress test turned off. Check the engine price, then submit again.", "info"), draw();
         return;
       }
-      let isGpu = !!item.gpu, isBuy = state.side === "buy", mode = isGpu ? state.computeMode || item.defaultMode || "profit_share" : isBuy && state.orderType || "market", rawAmt = Number(state.amount);
-      if (!Number.isFinite(rawAmt) || rawAmt < 1e3 || rawAmt % 1e3 !== 0 || rawAmt > 1e7) {
+      let isBuy = state.side === "buy", mode = isBuy && state.orderType || "market", rawAmt = Number(state.amount);
+      if (!(!isBuy && rawAmt > 0 && rawAmt === state.positions.find((p) => p.key === `cash:${item.id}`)?.units) && (!Number.isFinite(rawAmt) || rawAmt < 1e3 || rawAmt % 1e3 !== 0 || rawAmt > 1e7)) {
         state.notice = isZh ? "\u8BF7\u8F93\u5165 $1,000 \u6574\u6570\u500D\u7684\u6709\u6548\u91D1\u989D" : "Enter a valid multiple of $1,000", state.noticeTone = "warn", draw();
         return;
       }
@@ -3056,64 +3353,20 @@ if (typeof window < "u" && typeof document < "u") {
         state.notice = isZh ? "\u6807\u7684\u5DF2\u89E6\u53D1 -40% \u81EA\u52A8\u505C\u76D8\uFF0C\u51BB\u7ED3\u65B0\u589E Buy" : "Buy frozen during -40% AI circuit breaker", state.noticeTone = "warn", draw();
         return;
       }
-      if (!isGpu && mode === "limit" && isBuy) {
+      let limitPer1000 = null;
+      if (mode === "limit") {
         let rawTrig = Number(state.limitBuyPer1000);
         if (!Number.isFinite(rawTrig) || rawTrig < 500 || rawTrig > 995) {
-          state.notice = isZh ? "\u89E6\u53D1\u4EF7\u9700\u5728 $500\u2013$995 \u4E4B\u95F4" : "Trigger price must be between $500 and $995", state.noticeTone = "warn", draw();
+          state.notice = isZh ? "\u9650\u4EF7\u9700\u5728 $500\u2013$995 \u4E4B\u95F4" : "The limit must be between $500 and $995", state.noticeTone = "warn", draw();
           return;
         }
-        let trigger = Math.round(rawTrig);
-        if (Math.round(trigger * size / 1e3) > state.balanceUsd) {
-          state.notice = isZh ? "\u6A21\u62DF\u4F59\u989D\u4E0D\u8DB3\uFF0C\u65E0\u6CD5\u6302\u5165\u8BE5\u6761\u4EF6\u5355" : "Insufficient balance for limit order", state.noticeTone = "warn", draw();
-          return;
-        }
-        state.openOrders.unshift({
-          id: makeId("ORD"),
-          assetId: item.id,
-          assetName: item.name,
-          side: "buy",
-          faceValue: size,
-          triggerPer1000: trigger,
-          ruleLabel: `Buy \u2264 $${trigger}`,
-          ts: nowClock()
-        }), state.ledgerTab = "orders", state.review = !1, state.notice = isZh ? `\u5DF2\u6302\u5165\u6761\u4EF6\u5355\uFF1A${item.name} Buy/$1K \u2264 $${trigger} \u81EA\u52A8\u4E70\u5165 ${money(size)}` : `Limit order armed: Buy ${money(size)} ${item.name} at <= $${trigger}`, state.noticeTone = "ok", persistLocal(), draw();
-        return;
+        limitPer1000 = Math.round(rawTrig);
       }
       if (!state.review) {
-        state.review = !0, state.notice = isZh ? "\u518D\u6B21\u70B9\u51FB\u4E0B\u65B9\u6309\u94AE\u786E\u8BA4\u672C\u9875\u6A21\u62DF\u6210\u4EA4\uFF08\u4E0D\u53D1\u751F\u771F\u5B9E\u8D44\u91D1\u5212\u8F6C\uFF09" : "Click again to confirm simulated execution", state.noticeTone = "info", draw();
+        state.review = !0, state.notice = isZh ? "\u518D\u6B21\u70B9\u51FB\u6309\u94AE\uFF0C\u6388\u6743 Twin \u63D0\u4EA4\u8FD9\u4E00\u7B14\u6A21\u62DF\u59D4\u6258\uFF08\u4E0D\u53D1\u751F\u771F\u5B9E\u8D44\u91D1\u5212\u8F6C\uFF09" : "Click again to let your Twin submit this one simulated order", state.noticeTone = "info", draw();
         return;
       }
-      let proj = isGpu ? computeGpuLoanProjection(item, size, mode, state.residualPct) : null, payUsd = isGpu ? size : Math.round(pr.buyPer1000 * size / 1e3), exitUsd = isGpu ? proj.instantSellUsd : Math.round(pr.sellPer1000 * size / 1e3), posKey = isGpu ? `gpu:${item.id}:${mode}` : `cash:${item.id}`, pos = state.positions.find((p) => p.key === posKey);
-      if (isBuy) {
-        if (payUsd > state.balanceUsd) {
-          state.notice = isZh ? "\u6A21\u62DF\u4F59\u989D\u4E0D\u8DB3\uFF0C\u70B9\u51FB\u9876\u90E8 +\u52A0\u8D44 \u8865\u5145\u4F53\u9A8C\u4F59\u989D" : "Insufficient simulated balance", state.noticeTone = "warn", draw();
-          return;
-        }
-        state.balanceUsd -= payUsd, pos || (pos = {
-          key: posKey,
-          href: `#${isGpu ? "gpu" : "cash"}/${encodeURIComponent(item.id)}`,
-          name: isGpu ? isZh ? item.nameZh : item.nameEn : item.name,
-          tag: isGpu ? mode === "profit_share" ? "70% Profit" : `${item.tenorMonths}m Lease` : "Cashflow",
-          units: 0,
-          mode
-        }, state.positions.unshift(pos)), pos.units += size;
-      } else {
-        if (!pos || pos.units < size) {
-          state.notice = isZh ? "\u6301\u4ED3\u4E0D\u8DB3\uFF0C\u65E0\u6CD5\u5356\u51FA\u8BE5\u9762\u503C" : "Insufficient position to sell", state.noticeTone = "warn", draw();
-          return;
-        }
-        pos.units -= size, state.balanceUsd += exitUsd, state.positions = state.positions.filter((p) => p.units > 0);
-      }
-      state.fills.unshift({
-        id: makeId("FL"),
-        ts: nowClock(),
-        assetName: isGpu ? item.code : item.name,
-        side: state.side,
-        priceLabel: isGpu ? `${proj.estAprPct}% APR` : `$${isBuy ? pr.buyPer1000 : pr.sellPer1000}`,
-        notionalUsd: isBuy ? payUsd : exitUsd,
-        actor: twin.name,
-        href: `#${isGpu ? "gpu" : "cash"}/${encodeURIComponent(item.id)}`
-      }), state.review = !1, state.ledgerTab = "positions", state.notice = isZh ? `\u2713 ${twin.name} \u5DF2\u6A21\u62DF\u6210\u4EA4 ${isBuy ? "Buy" : "Sell"} ${isGpu ? item.code : item.name} \xB7 ${money(isBuy ? payUsd : exitUsd)}` : `\u2713 ${twin.name} filled simulated ${isBuy ? "Buy" : "Sell"} ${money(isBuy ? payUsd : exitUsd)}`, state.noticeTone = "ok", persistLocal(), draw();
+      submitOrder({ assetId: item.id, assetName: item.name, side: state.side, face: size, limitPer1000 });
     }, runLightweightTelemetryTick = function() {
       if (document.hidden) return;
       liveCursor = (liveCursor + 1) % livePoolEvents.length;
@@ -3141,7 +3394,7 @@ if (typeof window < "u" && typeof document < "u") {
       }
       let detRadar = document.getElementById("v21DetailRadarStream"), cur = currentAsset();
       if (detRadar && cur) {
-        detRadar.querySelectorAll(".v21-cursor").forEach((el) => el.remove());
+        detRadar.querySelectorAll(".v21-cursor").forEach((el2) => el2.remove());
         let basePx = cur.gpu ? 1e3 : computePoolPricing(cur, state.stressRatio).buyPer1000, delta = liveCursor % 3 - 1, poolSym = formatTradingPair(cur).split(" ")[0], freshHtml = `
           <div class="v22-rfq-row is-fresh">
             <span class="num v22-rfq-ts">${esc(ts)}</span>
@@ -3151,20 +3404,32 @@ if (typeof window < "u" && typeof document < "u") {
           </div>`;
         for (detRadar.insertAdjacentHTML("afterbegin", freshHtml); detRadar.children.length > 6; ) detRadar.lastElementChild.remove();
       }
-    }, savedTwin = null, savedLedger = null;
-    try {
-      savedTwin = JSON.parse(localStorage.getItem(TWIN_STORAGE_KEY) || "null"), savedLedger = JSON.parse(localStorage.getItem(LEDGER_STORAGE_KEY) || "null");
-    } catch {
-    }
-    let savedTheme = localStorage.getItem("market.theme") === "dark" ? "dark" : "light", savedLang = localStorage.getItem("market.lang") === "en" ? "en" : "zh", state = createInitialV16State({
+    }, savedTheme = localStorage.getItem("market.theme") === "dark" ? "dark" : "light", savedLang = localStorage.getItem("market.lang") === "en" ? "en" : "zh", state = createInitialV16State({
       theme: savedTheme,
       lang: savedLang,
-      twinProfile: savedTwin && savedTwin.name ? savedTwin : null,
-      balanceUsd: Number.isFinite(savedLedger?.balanceUsd) ? savedLedger.balanceUsd : 5e4,
-      positions: Array.isArray(savedLedger?.positions) ? savedLedger.positions : [],
-      openOrders: Array.isArray(savedLedger?.openOrders) ? savedLedger.openOrders : [],
-      fills: Array.isArray(savedLedger?.fills) ? savedLedger.fills : []
-    }), sessionSeq = 0, agentTimer = null;
+      balanceUsd: 0
+    }), engine = createEngineClient(state), sessionSeq = 0, agentTimer = null, twinPanel = createTwinPanel({ state, engine, reload: () => reloadEngine() });
+    async function withEngine(action, done) {
+      if (state.engineBusy) return !1;
+      let isZh = state.lang === "zh";
+      state.engineBusy = !0, draw();
+      let ok = !1;
+      try {
+        await action(), ok = !0;
+      } catch (err) {
+        say(engineMessage(err, isZh), "warn");
+      }
+      try {
+        await engine.refresh();
+      } catch {
+        ok && say(isZh ? "\u5DF2\u63D0\u4EA4\uFF0C\u4F46\u5217\u8868\u6CA1\u6709\u5237\u65B0\u6210\u529F\uFF0C\u8BF7\u5237\u65B0\u9875\u9762" : "Submitted, but the lists did not refresh. Reload the page.", "warn");
+      }
+      return state.engineBusy = !1, state.review = !1, ok && done?.(), draw(), ok;
+    }
+    async function executeProposal(prop) {
+      let asset = prop && buildCashflowRows(state.projects).find((p) => p.id === prop.assetId);
+      readyToTrade(prop?.tab === "cash" && asset?.engineListed) && await submitOrder({ assetId: prop.assetId, assetName: prop.assetName, side: "buy", face: prop.faceValue }) && (state.pendingProposal = null, draw());
+    }
     root.addEventListener("click", (e) => {
       let btn = e.target.closest("button, a");
       if (!btn) return;
@@ -3185,7 +3450,7 @@ if (typeof window < "u" && typeof document < "u") {
         return;
       }
       if (a === "lang") {
-        state.lang = state.lang === "zh" ? "en" : "zh", localStorage.setItem("market.lang", state.lang), draw();
+        state.lang = state.lang === "zh" ? "en" : "zh", engine.relabel(), localStorage.setItem("market.lang", state.lang), draw();
         return;
       }
       if (a === "account") {
@@ -3298,7 +3563,13 @@ if (typeof window < "u" && typeof document < "u") {
         return;
       }
       if (a === "sim-topup") {
-        state.balanceUsd += 25e3, state.notice = state.lang === "zh" ? "\u5DF2\u8865\u5145 +$25,000 \u6A21\u62DF\u4F59\u989D" : "Added +$25,000 simulated USD", state.noticeTone = "ok", persistLocal(), draw();
+        let item = currentAsset();
+        if (!readyToTrade(item && !item.gpu && item.engineListed)) return;
+        withEngine(() => engine.topUp(item.id), () => say(state.lang === "zh" ? "\u5DF2\u8865\u5145 +$25,000 \u6A21\u62DF\u4F59\u989D" : "Added +$25,000 simulated USD", "ok"));
+        return;
+      }
+      if (a === "twin-panel") {
+        twinPanel.open();
         return;
       }
       if (a === "focus-twin") {
@@ -3380,9 +3651,7 @@ if (typeof window < "u" && typeof document < "u") {
         return;
       }
       if (a === "kill-managed") {
-        stopAgentLoop();
-        let autoCount = state.openOrders.filter((o) => String(o.id).startsWith("AUTO-")).length;
-        state.openOrders = state.openOrders.filter((o) => !String(o.id).startsWith("AUTO-")), state.pendingProposal = null, state.execMode = "confirm", pushAgentLog("GUARD", `\u25A0 \u6025\u505C\u89E6\u53D1\uFF1A\u5DF2\u505C\u6B62\u81EA\u52A8\u4EA4\u6613\u5E76\u64A4\u9500 ${autoCount} \u7B14\u6302\u5355`, `\u25A0 Kill-switch: halted trading & cancelled ${autoCount} orders`), state.notice = state.lang === "zh" ? `\u25A0 \u6025\u505C\u751F\u6548\uFF1A\u5DF2\u505C\u6B62 Agent \u81EA\u52A8\u4EA4\u6613\u5E76\u64A4\u9500 ${autoCount} \u7B14\u81EA\u52A8\u59D4\u6258` : `\u25A0 Kill-switch active: stopped Agent and cancelled ${autoCount} orders`, state.noticeTone = "warn", persistLocal(), draw();
+        stopAgentLoop(), state.pendingProposal = null, state.execMode = "confirm", pushAgentLog("GUARD", "\u25A0 \u5DF2\u505C\u6B62 Twin \u63D0\u6848\uFF0C\u5DF2\u63D0\u4EA4\u7684\u59D4\u6258\u4E0D\u53D7\u5F71\u54CD", "\u25A0 Twin proposals stopped; submitted orders are unchanged"), state.notice = state.lang === "zh" ? "\u25A0 \u5DF2\u505C\u6B62 Twin \u63D0\u6848\u3002\u5DF2\u63D0\u4EA4\u7684\u59D4\u6258\u8BF7\u5728\u59D4\u6258\u5217\u8868\u91CC\u64A4\u5355" : "\u25A0 Twin proposals stopped. Cancel submitted orders in the order list.", state.noticeTone = "warn", draw();
         return;
       }
       if (a === "side") {
@@ -3406,7 +3675,7 @@ if (typeof window < "u" && typeof document < "u") {
         return;
       }
       if (a === "cancel-order") {
-        state.openOrders = state.openOrders.filter((o) => o.id !== v), state.notice = state.lang === "zh" ? "\u6761\u4EF6\u59D4\u6258\u5DF2\u64A4\u9500" : "Limit order cancelled", state.noticeTone = "info", persistLocal(), draw();
+        withEngine(() => engine.cancel(v), () => say(state.lang === "zh" ? "\u59D4\u6258\u5DF2\u64A4\u9500" : "Order cancelled", "info"));
         return;
       }
       if (a === "quick-sell") {
@@ -3466,13 +3735,19 @@ if (typeof window < "u" && typeof document < "u") {
       if (e.target.id === "v16TwinForm" || e.target.id === "v17HomeTwinForm") {
         e.preventDefault();
         let cleanName = (e.target.querySelector("input")?.value || "").trim() || "sepera.twin", formatted = cleanName.includes(".") ? cleanName : `${cleanName}.twin`;
-        state.twinProfile = {
-          name: formatted,
-          riskTier: state.twinRiskDraft || "balanced",
-          registeredAt: (/* @__PURE__ */ new Date()).toISOString()
-        }, state.twinEditOpen = !1, state.twinPromptHighlight = !1, state.twinNameDraft = formatted;
-        let firstProp = buildAgentTradeProposal(state, currentAsset() || null);
-        firstProp && (state.pendingProposal = firstProp, pushAgentLog("INIT", `${formatted} \u8EAB\u4EFD\u5DF2\u89E3\u5C01 \xB7 \u6CE8\u5165 $50,000 \u6A21\u62DF\u8D44\u91D1\u5E76\u9501\u5B9A -40% \u7194\u65AD\u62A4\u680F`, `${formatted} unsealed \xB7 $50,000 SIM loaded & -40% guard armed`), pushAgentLog("SCAN", `${formatted} \u626B\u63CF 13 \u73B0\u91D1\u6D41\u6C60 + 4 \u7B97\u529B\u6C60\uFF0C\u9501\u5B9A\u6700\u4F18\u6298\u4EF7 ${firstProp.assetName}`, `${formatted} scanned 17 pools -> top arb ${firstProp.assetName}`), pushAgentLog("A2A", `${formatted} \u21C4 ${firstProp.counterparty} \xB7 \u9996\u6B21\u8BE2\u4EF7\u5B8C\u6210\uFF08${firstProp.priceLabel}\uFF09\uFF0C\u7B49\u5F85\u4E00\u952E\u6279\u51C6`, `${formatted} \u21C4 ${firstProp.counterparty} \xB7 First quote ready (${firstProp.priceLabel})`)), state.notice = state.lang === "zh" ? `\u26A1 Twin\u300C${formatted}\u300D\u5DF2\u89C9\u9192\u5E76\u5B8C\u6210\u9996\u8F6E\u5168\u5E02\u573A\u626B\u63CF\uFF0C\u53F3\u4FA7\u5DF2\u751F\u6210\u9996\u7B14\u5B9E\u76D8\u63D0\u6848` : `\u26A1 Twin "${formatted}" awakened \u2014 first live proposal ready`, state.noticeTone = "ok", persistLocal(), draw();
+        if (!state.account?.user_id) {
+          say(state.lang === "zh" ? "\u8BF7\u5148\u767B\u5F55\uFF0CTwin \u4F1A\u7ED1\u5B9A\u5230\u4F60\u7684\u8D26\u53F7" : "Sign in first. Your Twin belongs to your account.", "warn"), draw(), window.LokaAccount?.open();
+          return;
+        }
+        let owner = state.account.user_id;
+        withEngine(async () => {
+          let { twin } = await engine.saveTwin(formatted, state.twinRiskDraft || "balanced");
+          state.account?.user_id === owner && (state.account.twin = twin);
+        }, () => {
+          state.twinEditOpen = !1, state.twinPromptHighlight = !1, state.twinNameDraft = formatted;
+          let firstProp = buildAgentTradeProposal(state, currentAsset() || null);
+          firstProp && (state.pendingProposal = firstProp, pushAgentLog("INIT", `${formatted} \u8EAB\u4EFD\u5DF2\u89E3\u5C01 \xB7 \u5DF2\u7ED1\u5B9A\u5F53\u524D\u8D26\u53F7`, `${formatted} linked to this account`), pushAgentLog("SCAN", `${formatted} \u626B\u63CF 13 \u73B0\u91D1\u6D41\u6C60 + 4 \u7B97\u529B\u6C60\uFF0C\u9501\u5B9A\u6700\u4F18\u6298\u4EF7 ${firstProp.assetName}`, `${formatted} scanned 17 pools -> top arb ${firstProp.assetName}`), pushAgentLog("A2A", `${formatted} \u21C4 ${firstProp.counterparty} \xB7 \u9996\u6B21\u8BE2\u4EF7\u5B8C\u6210\uFF08${firstProp.priceLabel}\uFF09\uFF0C\u7B49\u5F85\u4E00\u952E\u6279\u51C6`, `${formatted} \u21C4 ${firstProp.counterparty} \xB7 First quote ready (${firstProp.priceLabel})`)), state.notice = state.lang === "zh" ? `\u2713 Twin\u300C${formatted}\u300D\u5DF2\u7ED1\u5B9A\u5230\u4F60\u7684\u8D26\u53F7` : `\u2713 Twin "${formatted}" is linked to your account`, state.noticeTone = "ok";
+        });
       } else if (e.target.id === "v17HomeAiForm") {
         e.preventDefault();
         let txt = (document.getElementById("v17HomeAiInput")?.value || "").trim();
@@ -3499,6 +3774,7 @@ if (typeof window < "u" && typeof document < "u") {
           state.notice = state.lang === "zh" ? `\u8D85\u51FA\u6258\u7BA1\u5355\u7B14\u4E0A\u9650 (${money(state.managedCapUsd)})\uFF0C\u5DF2\u6309\u62A4\u680F\u62E6\u622A` : `Blocked: exceeds managed cap (${money(state.managedCapUsd)})`, state.noticeTone = "warn", draw();
           return;
         }
+        if (!readyToTrade(!item.gpu && item.engineListed)) return;
         let ruleLabel = "", trig = 0;
         if (item.gpu) {
           let pctMatch = txt.match(/(\d{1,3})\s*%/), resTrig = pctMatch ? clamp(Number(pctMatch[1]), 10, 100) : 50;
@@ -3507,16 +3783,7 @@ if (typeof window < "u" && typeof document < "u") {
           let pxMatch = txt.replace(/\$?\s*\d{1,3}(?:,\d{3})+|\$?\s*\d{4,7}|\$?\s*\d+(?:\.\d+)?\s*[kK]\b/g, " ").match(/(?:<=|≤|跌到|at|@|\$)?\s*(\d{3})\b/);
           trig = pxMatch ? clamp(Number(pxMatch[1]), 500, 995) : Math.max(600, (item.buyPer1000 || 900) - 20), ruleLabel = `Buy \u2264 $${trig}`;
         }
-        state.openOrders.unshift({
-          id: makeId("AUTO"),
-          assetId: item.id,
-          assetName: item.gpu ? item.code : item.name,
-          side: "buy",
-          faceValue: fv,
-          triggerPer1000: trig,
-          ruleLabel,
-          ts: nowClock()
-        }), state.managedCmdDraft = "", state.ledgerTab = "orders", state.notice = state.lang === "zh" ? `\u2713 \u5DF2\u5199\u5165\u6258\u7BA1\u6761\u4EF6\u5355\uFF1A${ruleLabel} \u81EA\u52A8 Buy ${money(fv)}` : `\u2713 Managed rule armed: ${ruleLabel} \xB7 Buy ${money(fv)}`, state.noticeTone = "ok", persistLocal(), draw();
+        state.managedCmdDraft = "", submitOrder({ assetId: item.id, assetName: item.name, side: "buy", face: fv, limitPer1000: trig });
       }
     }), root.addEventListener("input", (e) => {
       let id = e.target.id;
@@ -3560,10 +3827,22 @@ if (typeof window < "u" && typeof document < "u") {
       try {
         let r = await fetch("/api/v2/rounds/account", { cache: "no-store" });
         if (v !== sessionSeq) return;
-        state.account = r.ok ? await r.json() : null, draw();
+        let next = r.ok ? await r.json() : null;
+        if (v !== sessionSeq) return;
+        next?.user_id !== state.account?.user_id && (state.review = !1, state.pendingProposal = null, state.notice = ""), state.account = next, engine.clear(), draw();
       } catch {
-        v === sessionSeq && (state.account = null, draw());
+        if (v !== sessionSeq) return;
+        state.account = null, engine.clear(), draw();
       }
+      await reloadEngine();
+    }
+    async function reloadEngine() {
+      try {
+        await engine.refresh();
+      } catch (err) {
+        err?.code === "SIGN_IN_REQUIRED" && (state.account = null), say(engineMessage(err, state.lang === "zh"), "warn");
+      }
+      draw();
     }
     async function loadDiscovery() {
       state.loading = !0;
@@ -3574,7 +3853,7 @@ if (typeof window < "u" && typeof document < "u") {
           let p = normalizeDiscoveryProject(o, i);
           return !p || seen.has(p.domain) ? [] : (seen.add(p.domain), [{ ...p, date: o.metric_date || "\u2014", basis: o.metric_basis || "Verified" }]);
         });
-        rows.length > 0 && (state.projects = rows, state.dataSource = "LIVE");
+        rows.length > 0 && (engine.setProjects(rows), state.dataSource = "LIVE");
       } catch {
       }
       state.loading = !1, draw();
@@ -3587,7 +3866,15 @@ if (typeof window < "u" && typeof document < "u") {
       { stage: "FILL", assetId: "gojiberry.ai", textZh: "\u6A21\u62DF\u6210\u4EA4 \xB7 Pool(Gojiberry AI) \xB7 Buy $15,000 @ $914\uFF08\u9996\u635F\u7F13\u51B2 20% \u751F\u6548\uFF09", textEn: "Sim Fill \xB7 Pool(Gojiberry AI) \xB7 Buy $15,000 @ $914 (20% Buffer)" },
       { stage: "RFQ", assetId: "phala-rubin-nvl72", textZh: "RFQ \u8BE2\u4EF7 \xB7 Phala NVL72 \xB7 70% \u5229\u6DA6\u5206\u6210 vs 36 \u671F\u56FA\u5B9A\u6708\u79DF \xB7 \u6B8B\u503C\u76C8\u4E8F\u5E73\u8861 40%", textEn: "RFQ Quote \xB7 Phala NVL72 \xB7 70% Profit-Share vs 36m Lease (Break-even 40%)" }
     ], liveCursor = 0;
-    window.addEventListener("loka:session-change", loadIdentity), syncFromHash(!0), loadIdentity(), loadDiscovery(), setInterval(runLightweightTelemetryTick, 2400);
+    window.addEventListener("loka:session-change", loadIdentity), window.addEventListener("loka:auction", async (e) => {
+      let waiting = new Set(state.openOrders.map((o) => o.id));
+      await reloadEngine();
+      let mine = state.fills.filter((f) => waiting.has(f.id)), done = mine.filter((f) => f.notionalUsd > 0).length, isZh = state.lang === "zh";
+      done && (state.ledgerTab = state.bottomTab = "fills"), say(
+        mine.length ? isZh ? `${e.detail.day} \u64AE\u5408\u5B8C\u6210\uFF1A\u4F60\u7684 ${mine.length} \u7B14\u59D4\u6258\u91CC\u6709 ${done} \u7B14\u6210\u4EA4` : `${e.detail.day} auction done: ${done} of your ${mine.length} orders filled` : isZh ? `${e.detail.day} \u64AE\u5408\u5B8C\u6210\uFF0C\u4F60\u6CA1\u6709\u7B49\u5F85\u4E2D\u7684\u59D4\u6258` : `${e.detail.day} auction done. You had no waiting orders.`,
+        done || !mine.length ? "ok" : "warn"
+      ), draw();
+    }), syncFromHash(!0), loadIdentity().then(() => twinPanel.fromAddress()), loadDiscovery(), setInterval(runLightweightTelemetryTick, 2400);
   }
 }
 export {

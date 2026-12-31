@@ -512,7 +512,7 @@ test('16. V16 Twin Registration State Machine, Exact 托管|确认 Labels & Buy/
     })
   );
   assert.ok(regHtml.includes('sepera.twin'), 'Dock must display registered Twin name');
-  assert.ok(regHtml.includes('由 Agent 立即撮合 1 笔') && regHtml.includes('急停'), 'Managed mode must display autonomous Agent execution & kill-switch');
+  assert.ok(regHtml.includes('授权 Twin 提交 1 笔买单') && regHtml.includes('急停'), 'Managed mode must display autonomous Agent execution & kill-switch');
   assert.ok(regHtml.includes('持仓') && regHtml.includes('委托') && regHtml.includes('成交'));
 });
 
@@ -618,7 +618,7 @@ test('20. V20 Binance-Grade Level 2 Trading Terminal (K-Line OHLCV, Depth, 24H T
   assert.ok(cashHtml.includes('24H 资金流向（大单 / 中单 / 小单）') && cashHtml.includes('订单冲击成本与滑点估算（Order Book vs RFQ）'));
   assert.ok(cashHtml.includes('大单 (≥$25K)') && cashHtml.includes('中单 ($5K–$25K)') && cashHtml.includes('小单 (&lt;$5K)'));
   assert.ok(cashHtml.includes('25%') && cashHtml.includes('50%') && cashHtml.includes('75%') && cashHtml.includes('100%'));
-  assert.ok(cashHtml.includes('最大可买') && cashHtml.includes('预估滑点'));
+  assert.ok(cashHtml.includes('最大可买') && cashHtml.includes('每日撮合'));
 
   // Depth chart mode renders cumulative bid/ask walls
   const depthHtml = renderV16App(createInitialV16State({ tab: 'cash', selectedId: 'pingo.ai', chartMode: 'depth' }));
@@ -655,8 +655,11 @@ test('21. V22 Institutional Terminology, Real-Data Guardrails & Zero-Gap Level 2
   const cashTerm = renderV16App(createInitialV16State({ tab: 'cash', selectedId: 'pingo.ai' }));
   assert.ok(cashTerm.includes('PINGO / USD'), 'Cashflow pair must be readable PINGO / USD');
   assert.ok(cashTerm.includes('实时 RFQ 询价与成交流') && cashTerm.includes('定量定价与风控指标') && cashTerm.includes('v22-fact-mini-grid'));
-  assert.ok(cashTerm.includes('RFQ 询价路由预计省') && cashTerm.includes('智能路由 SOR') && cashTerm.includes('RFQ 询价记录'));
-  assert.ok(cashTerm.includes('市价优先') && cashTerm.includes('冰山拆单') && cashTerm.includes('RFQ 询价'));
+  // Cashflow orders fill in the engine's daily auction, so routing and order-splitting controls are for compute debt only
+  const gpuTerm = renderV16App(createInitialV16State({ tab: 'gpu', selectedId: 'phala-b300-fleet' }));
+  assert.ok(gpuTerm.includes('RFQ 询价路由预计省') && gpuTerm.includes('智能路由 SOR') && cashTerm.includes('RFQ 询价记录'));
+  assert.ok(gpuTerm.includes('市价优先') && gpuTerm.includes('冰山拆单') && cashTerm.includes('成交方式'));
+  assert.equal(cashTerm.includes('冰山拆单'), false);
   assert.equal(cashTerm.includes('dock-ledger'), false, 'Level 2 right dock must omit duplicate Zone D ledger');
 
   // Strict Anti-Invented-Jargon & Anti-Fabricated-Data Gate across Home + Level 2

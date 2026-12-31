@@ -25,6 +25,8 @@ for (const f of [
   "match-v12/markets.js",
   "match-v12/data.js",
   "match-v12/compute.js",
+  "match-v12/engine-client.js",
+  "match-v12/twin-panel.js",
 ]) {
   copyFileSync("../web/" + f, f);
 }
