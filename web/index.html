@@ -119,8 +119,9 @@ function home(){app.innerHTML='<div class="exchange-cover rank-cover"><div><sect
         const val=valuations.get(p.domain);
         const growthHtml=Number.isFinite(p.growth)?'<span class="'+(p.growth>=0?'tm-up':'tm-down')+'">'+(p.growth>=0?'↑ ':'↓ ')+Math.abs(p.growth)+'%</span>':'<span class="tm-muted">—</span>';
         const desc=p.description||p.category||'Verified revenue profile';
+        const stripeBadge=p.verifiedProvider?'<span class="tm-stripe-pill">✓ '+esc(p.verifiedProvider)+'</span>':'';
         return '<a class="tm-card '+tints[i%tints.length]+'" href="#company/'+encodeURIComponent(p.domain)+'">'+
-          '<div class="tm-card-head">'+companyLogo(p)+'<div class="tm-card-title"><strong>'+esc(p.name)+'</strong>'+(p.category?'<span class="tm-cat-badge">'+esc(p.category)+'</span>':'')+'</div>'+(openValuations.has(p.domain)?'<span class="tm-sale-badge">OPEN</span>':'')+'</div>'+
+          '<div class="tm-card-head">'+companyLogo(p)+'<div class="tm-card-title"><strong>'+esc(p.name)+'</strong><div class="tm-card-badges">'+(p.category?'<span class="tm-cat-badge">'+esc(p.category)+'</span>':'')+stripeBadge+'</div></div>'+(openValuations.has(p.domain)||p.asking_price?'<span class="tm-sale-badge">'+(p.asking_price?'FOR SALE':'OPEN')+'</span>':'')+'</div>'+
           '<p class="tm-card-desc">'+esc(desc)+'</p>'+
           '<div class="tm-card-metrics">'+
             '<div><small>MRR</small><b>'+(Number.isFinite(p.mrr)?compactMoney(p.mrr):'—')+'</b></div>'+
@@ -139,6 +140,10 @@ function home(){app.innerHTML='<div class="exchange-cover rank-cover"><div><sect
  filter.after(yearFilter);
  yearFilter.onchange=()=>paint();
  const projectsRequest=loadProjectDirectory();
+ const stripeVerifiedRequest=fetch('/api/v2/verified-revenue/public',{headers:{Accept:'application/json'},cache:'no-store'})
+  .then(r=>r.ok?r.json():{startups:[]})
+  .then(d=>Array.isArray(d?.startups)?d.startups:[])
+  .catch(()=>[]);
  const valuesRequest=import('/exchange-pricing.js').then(async module=>{
   coverageFilter=module.valuationFilter(restored?.scope||new URLSearchParams(location.search).get('scope'),paint);
   coverageFilter.element.hidden=true;
@@ -149,9 +154,32 @@ function home(){app.innerHTML='<div class="exchange-cover rank-cover"><div><sect
    if(value.openAllocation>0)openValuations.set(domain,value.openAllocation);
   }
  }).catch(()=>{valuationFailed=true;});
- Promise.all([projectsRequest,valuesRequest]).then(([d])=>{
+ Promise.all([projectsRequest,valuesRequest,stripeVerifiedRequest]).then(([d,_v,verifiedList])=>{
   if(!board.isConnected)return;
-  real=d.projects;
+  const byDomain=new Map((d.projects||[]).map(p=>[String(p.domain||'').toLowerCase(),{...p}]));
+  for(const vs of (verifiedList||[])){
+   const key=String(vs.domain||'').toLowerCase();
+   if(!key)continue;
+   const prev=byDomain.get(key)||{domain:key,url:'https://'+key,added_at:vs.last_synced_at||new Date().toISOString()};
+   byDomain.set(key,{
+    ...prev,
+    name:vs.name||prev.name||key,
+    description:vs.description||prev.description||'',
+    category:vs.category||prev.category||'AI SaaS',
+    founder:vs.founder||prev.founder||'',
+    mrr:Number.isFinite(vs.mrr)?vs.mrr:prev.mrr,
+    growth:Number.isFinite(vs.growth)?vs.growth:prev.growth,
+    metric_basis:'Stripe API verified',
+    metric_date:vs.metric_date||prev.metric_date,
+    verifiedProvider:'Stripe',
+    revenue_30d:vs.revenue_30d,
+    all_time_revenue:vs.all_time_revenue,
+    active_subscriptions:vs.active_subscriptions,
+    asking_price:vs.asking_price,
+    multiple_arr:vs.multiple_arr,
+   });
+  }
+  real=[...byDomain.values()];
   for(const project of real){
    if(project.openAllocation>0)openValuations.set(project.domain,project.openAllocation);
   }
@@ -257,7 +285,7 @@ function home(){app.innerHTML='<div class="exchange-cover rank-cover"><div><sect
     const evidence=(text)=>source?'<a href="'+source+'" target="_blank" rel="noopener">'+text+'</a>':text;
     const owner=p.founder?esc(p.founder):'—';
     const founder=p.founder_source?'<a href="'+esc(p.founder_source)+'" target="_blank" rel="noopener">'+founderFaces(p)+owner+'</a>':owner;
-    const openBadge=openValuations.has(p.domain)?' <span class="tm-sale-badge">OPEN</span>':'';
+    const openBadge=(p.asking_price?' <span class="tm-sale-badge">FOR SALE</span>':openValuations.has(p.domain)?' <span class="tm-sale-badge">OPEN</span>':'')+(p.verifiedProvider?' <span class="tm-stripe-pill">✓ '+esc(p.verifiedProvider)+'</span>':'');
     const subline=esc((p.description||p.category||'').slice(0,68));
     const company='<a class="name tm-startup-link" href="'+url+'">'+companyLogo(p)+'<span class="tm-startup-meta"><span class="tm-startup-name">'+esc(p.name)+openBadge+'</span><small class="rank-category">'+subline+'</small></span></a>'+(p.founder?'<small class="rank-mobile-founder">'+owner+'</small>':'');
     const growthVal=Number.isFinite(p.growth)?'<span class="'+(p.growth>=0?'tm-up':'tm-down')+'">'+(p.growth>=0?'↑ ':'↓ ')+Math.abs(p.growth)+'%</span>':'';

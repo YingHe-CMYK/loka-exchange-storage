@@ -166,15 +166,15 @@ export function makeExchangeWorker(privateDetails) {
           '<link rel="modulepreload" href="/exchange-pricing.js">' +
           '<script defer src="/company-contact.js"></script><script type="module" src="/exchange-twin.js?v=live5"></script>' +
           '<link rel="stylesheet" href="/production-account.css?v=hotfix1"><script defer src="/production-account.js?v=hotfix1"></script>' +
-          '<script defer src="/agent-conversational-bridge.js?v=live12"></script>',
+          '<script defer src="/agent-conversational-bridge.js?v=live13"></script>',
           {html:true});
       }})
       .on('html', {element(html) {
-        html.append('<link rel="stylesheet" href="/agent-conversational-bridge.css?v=live12">', {html:true});
+        html.append('<link rel="stylesheet" href="/agent-conversational-bridge.css?v=live13">', {html:true});
       }})
       .on('script[src^="/market.js"]', {element(script) {
-        script.before('<script src="/exchange-valuation-board.js?v=live12"></script>', {html:true});
-        script.after('<script src="/exchange-valuation-detail.js?v=live12"></script>', {html:true});
+        script.before('<script src="/exchange-valuation-board.js?v=live13"></script>', {html:true});
+        script.after('<script src="/exchange-valuation-detail.js?v=live13"></script>', {html:true});
       }})
       .transform(response);
   }};
