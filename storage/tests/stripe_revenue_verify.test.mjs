@@ -1,13 +1,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  buildDailyBuckets,
   computeSubscriptionMrrUsd,
   connectStripeReadOnlyRevenue,
   disconnectStripeReadOnlyRevenue,
   fetchStripeVerifiedMetrics,
+  getPublicStartupProfile,
   listMyVerifiedRevenue,
   listPublicVerifiedRevenue,
   normalizeDomain,
+  recordStartupProfileAction,
+  recordStartupProfileView,
   syncStripeReadOnlyRevenue,
   toUsdMajor,
   validateRestrictedStripeKey,
@@ -124,9 +128,17 @@ test('fetchStripeVerifiedMetrics computes live MRR, 30D revenue, MoM growth, all
   assert.equal(metrics.momGrowthPct, 50);
   assert.equal(metrics.allTimeRevenueUsd, 1000);
   assert.equal(metrics.stripeAccountId, null);
-  assert.equal(metrics.monthlySeries.length, 6);
-  assert.equal(metrics.monthlySeries[5].month, '2026-12');
-  assert.equal(metrics.monthlySeries[5].revenue_usd, 600);
+  assert.equal(metrics.monthlySeries.length, 12);
+  assert.equal(metrics.monthlySeries[11].month, '2026-12');
+  assert.equal(metrics.monthlySeries[11].revenue_usd, 600);
+  assert.equal(metrics.dailySeries.length, 60);
+  const dailyTotal = metrics.dailySeries.reduce((s, d) => s + d.revenue_usd, 0);
+  assert.equal(Number(dailyTotal.toFixed(2)), 1000);
+  const last30Sum = metrics.dailySeries.slice(30).reduce((s, d) => s + d.revenue_usd, 0);
+  const prev30Sum = metrics.dailySeries.slice(0, 30).reduce((s, d) => s + d.revenue_usd, 0);
+  assert.equal(Number(last30Sum.toFixed(2)), 600);
+  assert.equal(Number(prev30Sum.toFixed(2)), 400);
+  assert.equal(buildDailyBuckets(nowMs, 60)[59].date, '2026-12-31');
 });
 
 test('Full connect -> public list -> sync -> disconnect flow encrypts key at rest and never leaks raw key', async () => {
@@ -168,6 +180,12 @@ test('Full connect -> public list -> sync -> disconnect flow encrypts key at res
           asking_price_usd: params[23],
           multiple_arr: params[24],
           monthly_series_json: JSON.parse(params[25]),
+          daily_series_json: JSON.parse(params[26]),
+          founded_month: params[27],
+          country_code: params[28],
+          country_name: params[29],
+          x_followers: params[30],
+          profit_margin_pct: params[31],
           status: 'verified',
           last_synced_at: new Date().toISOString(),
         };
@@ -202,6 +220,7 @@ test('Full connect -> public list -> sync -> disconnect flow encrypts key at res
         row.active_subscriptions = params[7];
         row.multiple_arr = params[8];
         row.monthly_series_json = JSON.parse(params[9]);
+        row.daily_series_json = JSON.parse(params[10]);
         return { rows: [row] };
       }
       if (s.startsWith("UPDATE verified_revenue_connections SET status = 'disconnected'")) {
@@ -287,4 +306,100 @@ test('Full connect -> public list -> sync -> disconnect flow encrypts key at res
   const disc = await disconnectStripeReadOnlyRevenue(fakePool, principal, { domain: 'verifydemo.ai' });
   assert.equal(disc.disconnected, true);
   assert.equal((await listPublicVerifiedRevenue(fakePool)).startups.length, 0);
+});
+
+test('Startup profile view & save/interested engagement counters persist and deduplicate cleanly', async () => {
+  const metrics = new Map();
+  const actions = new Map();
+  const fakePool = {
+    async query(sql, params = []) {
+      const s = sql.replace(/\s+/g, ' ').trim();
+      if (s.startsWith('INSERT INTO startup_profile_metrics (domain, view_count')) {
+        const cur = metrics.get(params[0]) || { view_count: 0, interested_count: 0, save_count: 0 };
+        if (s.includes('view_count = startup_profile_metrics.view_count + 1')) {
+          cur.view_count += 1;
+        } else {
+          cur.interested_count = params[1];
+          cur.save_count = params[2];
+        }
+        metrics.set(params[0], cur);
+        return { rows: [cur] };
+      }
+      if (s.startsWith('SELECT 1 FROM startup_profile_interests')) {
+        const k = `${params[0]}|${params[1]}|${params[2]}`;
+        return { rows: actions.has(k) ? [{ ok: 1 }] : [] };
+      }
+      if (s.startsWith('DELETE FROM startup_profile_interests')) {
+        actions.delete(`${params[0]}|${params[1]}|${params[2]}`);
+        return { rows: [] };
+      }
+      if (s.startsWith('INSERT INTO startup_profile_interests')) {
+        actions.set(`${params[0]}|${params[1]}|${params[2]}`, params[3]);
+        return { rows: [] };
+      }
+      if (s.includes('SELECT action_type FROM startup_profile_interests')) {
+        const rows = [];
+        for (const k of actions.keys()) {
+          if (k.startsWith(`${params[0]}|${params[1]}|`)) {
+            rows.push({ action_type: k.split('|')[2] });
+          }
+        }
+        return { rows };
+      }
+      if (s.includes('FROM startup_profile_interests WHERE domain = $1')) {
+        let interested = 0;
+        let saved = 0;
+        for (const k of actions.keys()) {
+          if (k.startsWith(params[0] + '|')) {
+            if (k.endsWith('|interested')) interested += 1;
+            if (k.endsWith('|saved')) saved += 1;
+          }
+        }
+        return { rows: [{ interested_count: interested, save_count: saved }] };
+      }
+      if (s.includes('FROM verified_revenue_connections WHERE domain = $1')) return { rows: [] };
+      if (s.includes('FROM startup_profile_metrics WHERE domain = $1')) {
+        const cur = metrics.get(params[0]);
+        return { rows: cur ? [cur] : [] };
+      }
+      throw new Error('Unhandled SQL: ' + s);
+    },
+  };
+
+  const v1 = await recordStartupProfileView(fakePool, { domain: 'pingo.ai' });
+  const v2 = await recordStartupProfileView(fakePool, { domain: 'pingo.ai' });
+  assert.equal(v1.view_count, 1);
+  assert.equal(v2.view_count, 2);
+
+  const saved = await recordStartupProfileAction(fakePool, null, {
+    domain: 'pingo.ai',
+    action: 'saved',
+    visitor_id: 'vis_browser_12345',
+    toggle: true,
+  });
+  assert.equal(saved.active, true);
+  assert.equal(saved.save_count, 1);
+
+  const buyer = await recordStartupProfileAction(fakePool, { userId: 'usr_buyer_1' }, {
+    domain: 'pingo.ai',
+    action: 'interested',
+    note: 'Interested in acquisition terms',
+  });
+  assert.equal(buyer.interested_count, 1);
+
+  const prof = await getPublicStartupProfile(fakePool, { userId: 'usr_buyer_1' }, { domain: 'pingo.ai' });
+  assert.equal(prof.engagement.view_count, 2);
+  assert.equal(prof.engagement.interested_count, 1);
+  assert.equal(prof.engagement.save_count, 1);
+  assert.equal(prof.engagement.viewer_interested, true);
+
+  // Toggle save off
+  const unsaved = await recordStartupProfileAction(fakePool, null, {
+    domain: 'pingo.ai',
+    action: 'saved',
+    visitor_id: 'vis_browser_12345',
+    toggle: true,
+  });
+  assert.equal(unsaved.active, false);
+  assert.equal(unsaved.save_count, 0);
 });
