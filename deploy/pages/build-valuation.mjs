@@ -634,7 +634,7 @@ async function renderTrustMrrCompanyDetail(rawId, route) {
               (p.profit_margin_pct != null
                 ? '<span>' + esc(p.profit_margin_pct) + '% profit margin</span>'
                 : p.has_profit_margin
-                  ? '<span class="tm-blur-num">68%</span><span>profit margin 🔒</span>'
+                  ? '<span class="tm-blur-num">••%</span><span>profit margin 🔒</span>'
                   : '<span>Margin not disclosed 🔒</span>') +
             '</button>' +
           '</div>' +
