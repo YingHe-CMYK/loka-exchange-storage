@@ -519,22 +519,26 @@ export function normalizeDiscoveryProject(raw, idx = 0) {
  * 1. AI Native AMM Pricing (P = q^t) — safe finite clamping (fixes stressRatio=0 bug)
  */
 export function computePoolPricing(company, stressRatio = 1.0) {
+  // A company on the trading engine shows the engine's own prices. The formula below is for stress tests and models.
+  const engine = company?.engine;
+  const quoted = Boolean(engine?.ask_e4 && engine.bid_e4 && engine.months_to_repay);
   const parsedRatio = Number(stressRatio);
   const ratio = clamp(Number.isFinite(parsedRatio) ? parsedRatio : 1.0, 0.5, 1.5);
   const rawRev30d = Math.max(15000, Number(company?.mrr) || 170000);
   const rev30d = Math.round(rawRev30d * ratio);
   const m = Math.max(1000, Math.round(rev30d * 0.10));
-  const U = Math.round(rawRev30d * (company?.unpaidMonthsBase || 10) * 0.10);
+  const U = Math.round(rawRev30d * (quoted ? engine.months_to_repay : company?.unpaidMonthsBase || 10) * 0.10);
   const t = Number((U / m).toFixed(1));
-  const q = company?.q || 0.99;
+  const q = (quoted && engine.trust_e4 / 10000) || company?.q || 0.99;
 
-  const buyRate = Math.pow(q, t);
+  const useQuote = quoted && ratio === 1;
+  const buyRate = useQuote ? engine.ask_e4 / 10000 : Math.pow(q, t);
   const rawSellRate = buyRate * buyRate;
-  const sellRate = Math.min(0.90, rawSellRate);
-  const buyPer1000 = Math.round(1000 * buyRate);
-  const profitPer1000 = 1000 - buyPer1000;
+  const sellRate = useQuote ? engine.bid_e4 / 10000 : Math.min(0.90, rawSellRate);
+  const buyPer1000 = useQuote ? engine.ask_e4 / 10 : Math.round(1000 * buyRate);
+  const profitPer1000 = Math.round((1000 - buyPer1000) * 10) / 10;
   const yieldPct = Number((((1000 - buyPer1000) / Math.max(1, buyPer1000)) * 100).toFixed(1));
-  const sellPer1000 = Math.round(1000 * sellRate);
+  const sellPer1000 = useQuote ? engine.bid_e4 / 10 : Math.round(1000 * sellRate);
   const sellInstant85 = Math.round(sellPer1000 * 0.85);
   const sellHold15 = sellPer1000 - sellInstant85;
 
@@ -548,6 +552,7 @@ export function computePoolPricing(company, stressRatio = 1.0) {
   const pauseTThreshold = Number((baseT / 0.60).toFixed(1));
 
   return {
+    quoted,
     ratio,
     rawRev30d,
     rev30d,
@@ -1215,7 +1220,7 @@ export function computeCashflowAiTelemetry(company, stressRatio = 1.0) {
       : pr.riskState === 'WATCH'
         ? -4
         : Math.round(clamp(4 + Math.max(0, momPct) * 0.55 + ((company?.mrr || 0) >= 80000 ? 5 : 2), 3, 20));
-  const fairPer1000 = clamp(pr.buyPer1000 + modelAdj, 510, 995);
+  const fairPer1000 = Math.round(clamp(pr.buyPer1000 + modelAdj, 510, 995) * 10) / 10;
   const basisBps = pr.buyPer1000 > 0 ? Math.round(((fairPer1000 - pr.buyPer1000) / pr.buyPer1000) * 10000) : 0;
   const isArb = basisBps >= 60 && pr.riskState === 'NORMAL';
 

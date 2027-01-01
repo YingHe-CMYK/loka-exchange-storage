@@ -3,6 +3,7 @@ import {companies,pathFor,evidence} from './disclosures.mjs';
 import {enrichCompanyResponse, liveValuations, publicValues} from './valuation-api.mjs';
 import {twinContact} from './twin-contact.mjs';
 import {twinResearch} from './twin-research.mjs';
+import {tradeProxy} from './trade-proxy.mjs';
 
 const publicOrigin = 'https://exchange.loka.cash';
 const twinOrigins = new Set([
@@ -79,6 +80,7 @@ export function makeExchangeWorker(privateDetails) {
     if(normalized.startsWith('/api/v2/af/') && (path!=='/api/v2/af/assets'||request.method!=='GET') ||
         normalized.endsWith('/settle-demo'))return retired();
     if(path==='/api/match-push')return matchPush(request,env);
+    if(path.startsWith('/api/trade/'))return tradeProxy(request,env,publicOrigin);
     if(path==='/api/storage/health'){
       if(request.method!=='GET')return new Response(null,{status:405,headers:{Allow:'GET'}});
       if(env.STORAGE_DISABLED==='1'||!env.STORAGE)return Response.json({ok:false,error:'Storage service disabled or unbound'},{status:503,headers:{'Cache-Control':'no-store'}});
